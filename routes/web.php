@@ -335,48 +335,6 @@ Route::get('/', function () {
 \Illuminate\Support\Facades\Route::middleware([
     \App\Http\Middleware\ResolveTenant::class,
     \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin,hr',
-])->prefix('admin/hr')->name('tenant.hr.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/', [
-        \App\Http\Controllers\Admin\StaffManagementController::class,
-        'index',
-    ])->name('index');
-
-    \Illuminate\Support\Facades\Route::post('/profiles', [
-        \App\Http\Controllers\Admin\StaffManagementController::class,
-        'createProfile',
-    ])->name('profiles.store');
-
-    \Illuminate\Support\Facades\Route::post('/attendance', [
-        \App\Http\Controllers\Admin\StaffManagementController::class,
-        'recordAttendance',
-    ])->name('attendance.store');
-
-    \Illuminate\Support\Facades\Route::post('/leave/{leaveRequest}/review', [
-        \App\Http\Controllers\Admin\StaffManagementController::class,
-        'reviewLeave',
-    ])->name('leave.review');
-});
-
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':teacher,accountant,librarian,hr,examination_controller,clinical_instructor,hospital_coordinator,principal',
-])->prefix('staff/leave')->name('tenant.staff.leave.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/', [
-        \App\Http\Controllers\Portal\StaffLeaveController::class,
-        'index',
-    ])->name('index');
-
-    \Illuminate\Support\Facades\Route::post('/', [
-        \App\Http\Controllers\Portal\StaffLeaveController::class,
-        'store',
-    ])->name('store');
-});
-
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
     \App\Http\Middleware\EnsureTenantRole::class . ':college_admin,teacher,clinical_instructor',
 ])->prefix('attendance')->name('tenant.attendance.')->group(function () {
     \Illuminate\Support\Facades\Route::get('/', [
