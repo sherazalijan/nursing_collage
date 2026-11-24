@@ -72,6 +72,32 @@ Route::get('/', function () {
     \App\Http\Middleware\EnsureTenantAuthenticated::class,
     \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
 ])->prefix('admin')->name('tenant.admin.')->group(function () {
+
+    \Illuminate\Support\Facades\Route::get('/students/{studentId}', [
+        \App\Http\Controllers\Admin\CollegeUserController::class,
+        'showStudent',
+    ])->whereNumber('studentId')->name('students.show');
+
+    \Illuminate\Support\Facades\Route::put('/students/{studentId}', [
+        \App\Http\Controllers\Admin\CollegeUserController::class,
+        'updateStudent',
+    ])->whereNumber('studentId')->name('students.update');
+
+    \Illuminate\Support\Facades\Route::post('/students/{studentId}/documents', [
+        \App\Http\Controllers\Admin\CollegeUserController::class,
+        'uploadStudentDocument',
+    ])->whereNumber('studentId')->name('students.documents.upload');
+
+    \Illuminate\Support\Facades\Route::get('/students/{studentId}/documents/{documentId}/download', [
+        \App\Http\Controllers\Admin\CollegeUserController::class,
+        'downloadStudentDocument',
+    ])->whereNumber('studentId')->whereNumber('documentId')->name('students.documents.download');
+
+    \Illuminate\Support\Facades\Route::delete('/students/{studentId}/documents/{documentId}', [
+        \App\Http\Controllers\Admin\CollegeUserController::class,
+        'deleteStudentDocument',
+    ])->whereNumber('studentId')->whereNumber('documentId')->name('students.documents.delete');
+
     \Illuminate\Support\Facades\Route::get('/users',
         [\App\Http\Controllers\Admin\CollegeUserController::class, 'index']
     )->name('users.index');
@@ -570,4 +596,19 @@ Route::get('/', function () {
             \App\Http\Controllers\Platform\PlatformAuthController::class,
             'verifyMfaChallenge',
         ])->middleware('throttle:5,1')->name('mfa.challenge.verify');
+    });
+
+// NEXUS Academic Lifecycle
+\Illuminate\Support\Facades\Route::middleware([
+    'web',
+    \App\Http\Middleware\ResolveTenant::class,
+    \App\Http\Middleware\EnsureTenantAuthenticated::class,
+    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+])->prefix('admin/academics/lifecycle')
+    ->name('tenant.admin.academics.lifecycle')
+    ->controller(\App\Http\Controllers\Admin\AcademicLifecycleController::class)
+    ->group(function () {
+        \Illuminate\Support\Facades\Route::get('/', 'index')->name('');
+        \Illuminate\Support\Facades\Route::post('/promote', 'promote')->name('.promote');
+        \Illuminate\Support\Facades\Route::post('/transfer', 'transfer')->name('.transfer');
     });
