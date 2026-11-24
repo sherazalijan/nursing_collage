@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Support\FinanceAmounts;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicSession;
 use App\Models\Cohort;
@@ -221,7 +222,7 @@ class FinanceController extends Controller
                         ->flatMap(fn ($payment) => $payment->refunds)
                         ->where('status', 'approved')
                         ->sum('amount');
-                    $paid = max(0, round($grossPaid - $refunded, 2));
+                    $paid = FinanceAmounts::netPaid($grossPaid, $refunded);
                     $total = (float) $invoice->total_amount;
                     $balance = max(0, round($total - $paid, 2));
                     $student = $invoice->student;
@@ -618,10 +619,7 @@ class FinanceController extends Controller
                 ->whereIn('status', ['pending', 'approved'])
                 ->sum('amount');
 
-            $available = round(
-                (float) $lockedPayment->amount - $reserved,
-                2
-            );
+            $available = FinanceAmounts::refundableAmount($lockedPayment->amount, $reserved);
             $amount = round((float) $data['amount'], 2);
 
             if ($amount > $available || $available <= 0) {
@@ -714,15 +712,11 @@ class FinanceController extends Controller
                 // accessor deducts approved refunds.
                 $netPaid = (float) $invoice->paid_amount;
 
-                if ($netPaid >= (float) $invoice->total_amount - 0.001) {
-                    $status = 'paid';
-                } elseif ($netPaid > 0) {
-                    $status = 'partial';
-                } elseif ($invoice->due_date && $invoice->due_date->lt(today())) {
-                    $status = 'overdue';
-                } else {
-                    $status = 'unpaid';
-                }
+                $status = FinanceAmounts::invoiceStatus(
+                    $invoice->total_amount,
+                    $netPaid,
+                    $invoice->due_date && $invoice->due_date->lt(today())
+                );
 
                 $invoice->update(['status' => $status]);
             }

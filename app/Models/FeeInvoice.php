@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\FinanceAmounts;
 use Illuminate\Database\Eloquent\Model;
 
 class FeeInvoice extends Model
@@ -69,11 +70,11 @@ class FeeInvoice extends Model
             ->where('status', 'posted')
             ->sum('amount');
 
-        return max(0, round($grossPayments - $this->refunded_amount, 2));
+        return FinanceAmounts::netPaid($grossPayments, $this->refunded_amount);
     }
 
     public function getBalanceAttribute(): float
     {
-        return max(0, (float) $this->total_amount - $this->paid_amount);
+        return FinanceAmounts::balance($this->total_amount, $this->paid_amount);
     }
 }
