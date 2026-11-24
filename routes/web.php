@@ -612,3 +612,17 @@ Route::get('/', function () {
         \Illuminate\Support\Facades\Route::post('/promote', 'promote')->name('.promote');
         \Illuminate\Support\Facades\Route::post('/transfer', 'transfer')->name('.transfer');
     });
+
+// NEXUS Academic Reports and Analytics
+\Illuminate\Support\Facades\Route::middleware([
+    'web',
+    \App\Http\Middleware\ResolveTenant::class,
+    \App\Http\Middleware\EnsureTenantAuthenticated::class,
+    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+])->prefix('admin/academics/reports')
+    ->name('tenant.admin.academics.reports')
+    ->controller(\App\Http\Controllers\Admin\AcademicReportsController::class)
+    ->group(function () {
+        \Illuminate\Support\Facades\Route::get('/', 'index')->name('');
+        \Illuminate\Support\Facades\Route::get('/export', 'export')->name('.export');
+    });
