@@ -734,3 +734,30 @@ Route::middleware([
         [\App\Http\Controllers\Admin\SectionTransferController::class, 'store']
     )->name('tenant.admin.academics.section-transfers.store');
 });
+
+
+// NEXUS: Academic class roster management
+\Illuminate\Support\Facades\Route::middleware([
+    \App\Http\Middleware\EnsureTenantAuthenticated::class,
+    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+])->group(function () {
+    \Illuminate\Support\Facades\Route::get(
+        '/admin/academics/rosters',
+        [\App\Http\Controllers\Admin\AcademicRosterController::class, 'index']
+    )->name('tenant.admin.academics.rosters.index');
+
+    \Illuminate\Support\Facades\Route::post(
+        '/admin/academics/rosters',
+        [\App\Http\Controllers\Admin\AcademicRosterController::class, 'store']
+    )->name('tenant.admin.academics.rosters.store');
+
+    \Illuminate\Support\Facades\Route::delete(
+        '/admin/academics/rosters/{membership}',
+        [\App\Http\Controllers\Admin\AcademicRosterController::class, 'destroy']
+    )->name('tenant.admin.academics.rosters.destroy');
+
+    \Illuminate\Support\Facades\Route::get(
+        '/admin/academics/rosters/print',
+        [\App\Http\Controllers\Admin\AcademicRosterController::class, 'print']
+    )->name('tenant.admin.academics.rosters.print');
+});
