@@ -52,14 +52,10 @@ Route::get('/', function () {
     \Illuminate\Support\Facades\Route::middleware(
         \App\Http\Middleware\EnsureTenantAuthenticated::class
     )->group(function () {
-        \Illuminate\Support\Facades\Route::get('/dashboard', function (
-            \Illuminate\Http\Request $request
-        ) {
-            return view('tenant.dashboard', [
-                'college' => $request->attributes->get('tenant'),
-                'user' => \Illuminate\Support\Facades\Auth::guard('tenant')->user(),
-            ]);
-        })->name('tenant.dashboard');
+        \Illuminate\Support\Facades\Route::get('/dashboard', [
+            \App\Http\Controllers\Tenant\DashboardController::class,
+            'index',
+        ])->name('tenant.dashboard');
 
         \Illuminate\Support\Facades\Route::get('/account/change-password',
             [\App\Http\Controllers\Auth\TenantPasswordController::class, 'show']
