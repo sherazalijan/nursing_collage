@@ -99,12 +99,34 @@ class FinanceController extends Controller
                 ];
             })->values();
 
-        $monthly = $allInvoices->flatMap(fn ($invoice) => $invoice->payments)
-            ->groupBy(fn ($payment) => $payment->received_at?->format('Y-m') ?? 'Unknown')
-            ->map(fn ($payments, $month) => [
+        // Receipts increase collections; approved refunds reduce them
+        // in the month the refund was processed.
+        $monthlyEvents = $allInvoices->flatMap(fn ($invoice) =>
+            $invoice->payments->flatMap(function ($payment) {
+                $receipt = collect([[
+                    'month' => $payment->received_at?->format('Y-m') ?? 'Unknown',
+                    'amount' => (float) $payment->amount,
+                ]]);
+
+                $refundEvents = $payment->refunds
+                    ->where('status', 'approved')
+                    ->map(fn ($refund) => [
+                        'month' => $refund->processed_at?->format('Y-m') ?? 'Unknown',
+                        'amount' => -(float) $refund->amount,
+                    ]);
+
+                return $receipt->concat($refundEvents);
+            })
+        );
+
+        $monthly = $monthlyEvents
+            ->groupBy('month')
+            ->map(fn ($events, $month) => [
                 'month' => $month,
-                'amount' => round((float) $payments->sum('amount'), 2),
-            ])->sortBy('month')->values();
+                'amount' => round((float) $events->sum('amount'), 2),
+            ])
+            ->sortBy('month')
+            ->values();
 
         return view('admin.finance.index', [
             'heads' => FeeHead::orderBy('name')->get(),
@@ -143,8 +165,11 @@ class FinanceController extends Controller
             'to' => ['nullable', 'date', 'after_or_equal:from'],
         ]);
 
-        $query = FeeInvoice::with(['student.user', 'payments' => fn ($q) =>
-            $q->where('status', 'posted')
+        $query = FeeInvoice::with([
+            'student.user',
+            'student.cohort',
+            'payments' => fn ($q) => $q->where('status', 'posted'),
+            'payments.refunds',
         ]);
 
         if ($request->filled('search')) {
@@ -184,13 +209,19 @@ class FinanceController extends Controller
             fputcsv($out, [
                 'Invoice', 'Student', 'Roll Number', 'Cohort',
                 'Issue Date', 'Due Date', 'Billed PKR',
-                'Paid PKR', 'Outstanding PKR', 'Payment Status',
+                'Gross Receipts PKR', 'Approved Refunds PKR',
+                'Net Paid PKR', 'Outstanding PKR', 'Payment Status',
                 'Discount PKR', 'Fine PKR',
             ]);
 
             $query->orderBy('id')->chunk(200, function ($invoices) use ($out) {
                 foreach ($invoices as $invoice) {
-                    $paid = (float) $invoice->payments->sum('amount');
+                    $grossPaid = (float) $invoice->payments->sum('amount');
+                    $refunded = (float) $invoice->payments
+                        ->flatMap(fn ($payment) => $payment->refunds)
+                        ->where('status', 'approved')
+                        ->sum('amount');
+                    $paid = max(0, round($grossPaid - $refunded, 2));
                     $total = (float) $invoice->total_amount;
                     $balance = max(0, round($total - $paid, 2));
                     $student = $invoice->student;
@@ -204,6 +235,8 @@ class FinanceController extends Controller
                         $invoice->issue_date?->format('Y-m-d'),
                         $invoice->due_date?->format('Y-m-d'),
                         number_format($total, 2, '.', ''),
+                        number_format($grossPaid, 2, '.', ''),
+                        number_format($refunded, 2, '.', ''),
                         number_format($paid, 2, '.', ''),
                         number_format($balance, 2, '.', ''),
                         $balance <= 0.009 ? 'Fully paid' :
