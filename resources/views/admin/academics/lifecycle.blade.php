@@ -73,7 +73,12 @@ th,td{padding:13px 11px;border-bottom:1px solid #edf0f4}td{vertical-align:middle
                 <div class="field"><label>Effective date</label><input type="date" name="effective_on" value="{{ date('Y-m-d') }}" required></div>
                 <div class="field"><label>Reason</label><input name="reason" maxlength="2000" placeholder="e.g. Successful completion of previous semester"></div>
                 <div class="field"><label>Remarks</label><textarea name="remarks" placeholder="Additional academic notes"></textarea></div>
-                <button class="btn" type="submit">Promote selected students</button>
+                <div class="actions">
+                    <button class="btn" type="submit"
+                        formaction="{{ route('tenant.admin.academics.lifecycle.preview') }}"
+                        formmethod="POST">Preview eligibility</button>
+                    <button class="btn green" type="submit">Promote selected students</button>
+                </div>
             </form>
         </section>
 

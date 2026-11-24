@@ -71,6 +71,7 @@ class AcademicLifecycleController extends Controller
 
         $success = 0;
         $failures = [];
+        $processed = [];
 
         foreach ($data['student_ids'] as $studentId) {
             try {
@@ -85,6 +86,7 @@ class AcademicLifecycleController extends Controller
                 );
 
                 $success++;
+                $processed[] = (int) $studentId;
             } catch (ValidationException $e) {
                 $failures[] = "Student #{$studentId}: " . collect($e->errors())->flatten()->first();
             } catch (Throwable $e) {
@@ -95,6 +97,7 @@ class AcademicLifecycleController extends Controller
 
         return redirect()->route('tenant.admin.academics.lifecycle')
             ->with('success', "{$success} student(s) promoted successfully.")
+            ->with('processed_students', $processed)
             ->with('failures', $failures);
     }
 
@@ -111,6 +114,7 @@ class AcademicLifecycleController extends Controller
 
         $success = 0;
         $failures = [];
+        $processed = [];
 
         foreach ($data['student_ids'] as $studentId) {
             try {
@@ -124,6 +128,7 @@ class AcademicLifecycleController extends Controller
                 );
 
                 $success++;
+                $processed[] = (int) $studentId;
             } catch (ValidationException $e) {
                 $failures[] = "Student #{$studentId}: " . collect($e->errors())->flatten()->first();
             } catch (Throwable $e) {
@@ -134,6 +139,128 @@ class AcademicLifecycleController extends Controller
 
         return redirect()->route('tenant.admin.academics.lifecycle')
             ->with('success', "{$success} student(s) transferred successfully.")
+            ->with('processed_students', $processed)
             ->with('failures', $failures);
     }
+
+    public function preview(Request $request)
+    {
+        $data = $request->validate([
+            'student_ids' => ['required', 'array', 'min:1'],
+            'student_ids.*' => ['required', 'integer', 'distinct'],
+            'target_term_id' => ['required', 'integer', 'exists:tenant.academic_terms,id'],
+            'target_cohort_id' => ['nullable', 'integer', 'exists:tenant.cohorts,id'],
+        ]);
+
+        $target = DB::table('academic_terms')->where('id', $data['target_term_id'])->first();
+        $report = [];
+
+        foreach ($data['student_ids'] as $studentId) {
+            $student = DB::table('students as s')
+                ->leftJoin('users as u', 'u.id', '=', 's.user_id')
+                ->where('s.id', $studentId)
+                ->select('s.*', 'u.name')
+                ->first();
+
+            $reason = null;
+            $attendanceRate = null;
+            $currentTerm = null;
+
+            if (!$student || ($student->academic_status ?? 'active') !== 'active') {
+                $reason = 'Student not found or not active.';
+            } elseif (!$target || (int) $target->program_id !== (int) $student->program_id) {
+                $reason = 'Target semester belongs to another program.';
+            }
+
+            $membership = DB::table('academic_class_memberships as m')
+                ->join('academic_classes as c', 'c.id', '=', 'm.academic_class_id')
+                ->where('m.student_id', $studentId)
+                ->where('m.status', 'active')
+                ->where('c.status', 'active')
+                ->orderByDesc('m.id')
+                ->select('c.academic_term_id')
+                ->first();
+
+            $enrollment = DB::table('student_enrollments')
+                ->where('student_id', $studentId)
+                ->where('status', 'enrolled')
+                ->orderByDesc('id')
+                ->first();
+
+            $currentTermId = $membership->academic_term_id ?? $enrollment->academic_term_id ?? null;
+
+            if (!$reason && !$currentTermId) {
+                $reason = 'No current active semester enrollment.';
+            }
+
+            if ($currentTermId) {
+                $currentTerm = DB::table('academic_terms')->where('id', $currentTermId)->first();
+            }
+
+            if (!$reason && (!$currentTerm ||
+                (int) $target->semester_number !== ((int) $currentTerm->semester_number + 1))) {
+                $reason = 'Target must be the immediately following semester.';
+            }
+
+            $offeringIds = $currentTerm
+                ? DB::table('course_offerings')->where('academic_term_id', $currentTermId)->pluck('id')
+                : collect();
+
+            $passing = $offeringIds->isEmpty() ? 0 : DB::table('course_results')
+                ->whereIn('course_offering_id', $offeringIds)
+                ->where('student_id', $studentId)
+                ->whereIn('status', ['approved', 'published'])
+                ->where('is_pass', true)
+                ->count();
+
+            if (!$reason && $offeringIds->isEmpty()) {
+                $reason = 'No course offerings exist in the current semester.';
+            } elseif (!$reason && $passing !== $offeringIds->count()) {
+                $reason = ($offeringIds->count() - $passing) . ' course result(s) are missing, unapproved, unpublished or failed.';
+            }
+
+            $sessions = $offeringIds->isEmpty() ? 0 : DB::table('attendance_sessions')
+                ->whereIn('course_offering_id', $offeringIds)->count();
+
+            $attended = $offeringIds->isEmpty() ? 0 : DB::table('attendance_records as ar')
+                ->join('attendance_sessions as ats', 'ats.id', '=', 'ar.attendance_session_id')
+                ->whereIn('ats.course_offering_id', $offeringIds)
+                ->where('ar.student_id', $studentId)
+                ->whereIn('ar.status', ['present', 'late'])
+                ->count();
+
+            if ($sessions > 0) {
+                $attendanceRate = round(($attended / $sessions) * 100, 2);
+                if (!$reason && $attendanceRate < config('academic.promotion.minimum_attendance_percentage', 75)) {
+                    $reason = "Attendance is {$attendanceRate}%; minimum required is 75%.";
+                }
+            }
+
+            if (!$reason && DB::table('student_enrollments')
+                ->where('student_id', $studentId)
+                ->where('academic_term_id', $data['target_term_id'])
+                ->exists()) {
+                $reason = 'Student already has an enrollment in the target semester.';
+            }
+
+            $report[] = [
+                'student_id' => $studentId,
+                'student_name' => $student->name ?? "Student #{$studentId}",
+                'current_semester' => $currentTerm->semester_number ?? '—',
+                'target_semester' => $target->semester_number ?? '—',
+                'courses' => $offeringIds->count(),
+                'passing_results' => $passing,
+                'attendance' => $attendanceRate,
+                'eligible' => $reason === null,
+                'reason' => $reason ?? 'Meets promotion requirements.',
+            ];
+        }
+
+        return view('admin.academics.promotion-preview', [
+            'report' => $report,
+            'target' => $target,
+            'targetCohortId' => $data['target_cohort_id'] ?? null,
+        ]);
+    }
+
 }
