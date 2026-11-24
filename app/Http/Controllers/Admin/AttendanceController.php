@@ -131,6 +131,42 @@ class AttendanceController extends Controller
         }
 
         DB::connection('tenant')->transaction(function () use ($data, $session) {
+            // Recheck and lock current enrollment before recording attendance.
+            $enrollmentQuery = DB::connection('tenant')
+                ->table('student_enrollments')
+                ->where('academic_term_id', $session->offering->academic_term_id)
+                ->where('status', 'enrolled');
+
+            if ($session->offering->cohort_id) {
+                $enrollmentQuery->whereIn(
+                    'student_id',
+                    DB::connection('tenant')
+                        ->table('students')
+                        ->select('id')
+                        ->where('cohort_id', $session->offering->cohort_id)
+                );
+            }
+
+            $currentStudentIds = $enrollmentQuery
+                ->lockForUpdate()
+                ->pluck('student_id')
+                ->map(fn ($id) => (string) $id)
+                ->sort()
+                ->values()
+                ->all();
+
+            $submittedStudentIds = collect(array_keys($data['records']))
+                ->map(fn ($id) => (string) $id)
+                ->sort()
+                ->values()
+                ->all();
+
+            abort_unless(
+                $currentStudentIds === $submittedStudentIds,
+                409,
+                'Course enrollment changed. Reload attendance before submitting.'
+            );
+
             foreach ($data['records'] as $studentId => $status) {
                 AttendanceRecord::updateOrCreate(
                     [
