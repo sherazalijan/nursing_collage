@@ -7,6 +7,7 @@ use App\Models\AttendanceRecord;
 use App\Models\AttendanceSession;
 use App\Models\CourseOffering;
 use App\Models\StudentEnrollment;
+use App\Models\Student;
 use App\Models\Cohort;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -132,30 +133,36 @@ class AttendanceController extends Controller
 
         DB::connection('tenant')->transaction(function () use ($data, $session) {
             // Recheck and lock current enrollment before recording attendance.
-            $enrollmentQuery = DB::connection('tenant')
-                ->table('student_enrollments')
-                ->where('academic_term_id', $session->offering->academic_term_id)
-                ->where('status', 'enrolled');
+            if ($session->academic_class_id) {
+                $currentStudentIds = DB::connection('tenant')
+                    ->table('academic_class_memberships')
+                    ->where('academic_class_id', $session->academic_class_id)
+                    ->where('status', 'active')
+                    ->lockForUpdate()
+                    ->pluck('student_id')
+                    ->map(fn ($id) => (string) $id)
+                    ->sort()->values()->all();
+            } else {
+                $enrollmentQuery = DB::connection('tenant')
+                    ->table('student_enrollments')
+                    ->where('academic_term_id', $session->offering->academic_term_id)
+                    ->where('status', 'enrolled');
 
-            $cohortId = $session->cohort_id ?: $session->offering->cohort_id;
+                $cohortId = $session->cohort_id ?: $session->offering->cohort_id;
 
-            if ($cohortId) {
-                $enrollmentQuery->whereIn(
-                    'student_id',
-                    DB::connection('tenant')
-                        ->table('students')
-                        ->select('id')
-                        ->where('cohort_id', $cohortId)
-                );
+                if ($cohortId) {
+                    $enrollmentQuery->whereIn(
+                        'student_id',
+                        DB::connection('tenant')->table('students')
+                            ->select('id')->where('cohort_id', $cohortId)
+                    );
+                }
+
+                $currentStudentIds = $enrollmentQuery->lockForUpdate()
+                    ->pluck('student_id')
+                    ->map(fn ($id) => (string) $id)
+                    ->sort()->values()->all();
             }
-
-            $currentStudentIds = $enrollmentQuery
-                ->lockForUpdate()
-                ->pluck('student_id')
-                ->map(fn ($id) => (string) $id)
-                ->sort()
-                ->values()
-                ->all();
 
             $submittedStudentIds = collect(array_keys($data['records']))
                 ->map(fn ($id) => (string) $id)
@@ -221,6 +228,16 @@ class AttendanceController extends Controller
 
     private function enrolledStudents(AttendanceSession $session)
     {
+        if ($session->academic_class_id) {
+            $ids = DB::connection('tenant')
+                ->table('academic_class_memberships')
+                ->where('academic_class_id', $session->academic_class_id)
+                ->where('status', 'active')
+                ->pluck('student_id');
+
+            return Student::with('user')->whereIn('id', $ids)->get();
+        }
+
         $query = StudentEnrollment::with(['student.user'])
             ->where('academic_term_id', $session->offering->academic_term_id)
             ->where('status', 'enrolled');

@@ -10,6 +10,8 @@
                 {{ $class->program_name }} · {{ $class->term_name }}
             </div>
         </div>
+        <a href="{{ route('tenant.admin.academics.classes.attendance', $class->id) }}"
+           class="btn btn-outline-primary me-2">Class Attendance</a>
         <a href="{{ route('tenant.admin.academics.classes') }}"
            class="btn btn-outline-secondary">Back to Classes</a>
     </div>

@@ -9,7 +9,7 @@ class AttendanceSession extends Model
     protected $connection = 'tenant';
 
     protected $fillable = [
-        'course_offering_id', 'cohort_id', 'title',
+        'course_offering_id', 'academic_class_id', 'cohort_id', 'title',
         'session_type', 'attendance_date', 'starts_at',
         'ends_at', 'late_after_minutes', 'status',
         'qr_token_hash', 'qr_expires_at', 'qr_version',

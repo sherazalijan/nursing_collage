@@ -661,3 +661,24 @@ Route::middleware([
           ->name('destroy');
   });
 
+
+// Class-linked attendance: shares existing attendance sessions and records.
+\Illuminate\Support\Facades\Route::middleware([
+    \App\Http\Middleware\ResolveTenant::class,
+    \App\Http\Middleware\EnsureTenantAuthenticated::class,
+    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+])->prefix('admin/academics/classes/{classId}/attendance')
+  ->name('tenant.admin.academics.classes.attendance.')
+  ->group(function () {
+      \Illuminate\Support\Facades\Route::get('/', [
+          \App\Http\Controllers\Admin\AcademicClassAttendanceController::class, 'index',
+      ])->name('index');
+
+      \Illuminate\Support\Facades\Route::post('/', [
+          \App\Http\Controllers\Admin\AcademicClassAttendanceController::class, 'store',
+      ])->name('store');
+
+      \Illuminate\Support\Facades\Route::get('/sessions/{sessionId}/print', [
+          \App\Http\Controllers\Admin\AcademicClassAttendanceController::class, 'printRegister',
+      ])->name('print');
+  });
