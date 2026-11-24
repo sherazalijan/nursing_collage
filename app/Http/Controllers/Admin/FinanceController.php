@@ -1,0 +1,538 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\AcademicSession;
+use App\Models\Cohort;
+use App\Models\FeeHead;
+use App\Models\FeeInvoice;
+use App\Models\FeeInvoiceAdjustment;
+use App\Models\FeeInvoiceItem;
+use App\Models\FeePayment;
+use App\Models\FeeStructure;
+use App\Models\FeeStructureInstallment;
+use App\Models\Student;
+use App\Models\StudentFeeAssignment;
+use App\Models\StudentScholarship;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use RuntimeException;
+
+class FinanceController extends Controller
+{
+    public function index(Request $request)
+    {
+        $filters = $request->only(['search', 'cohort_id', 'academic_session_id']);
+
+        $query = FeeInvoice::with([
+            'student.user', 'student.cohort', 'assignment',
+            'payments' => fn ($q) => $q->where('status', 'posted'),
+            'adjustments',
+        ]);
+
+        if ($request->filled('search')) {
+            $term = trim($request->input('search'));
+            $query->whereHas('student.user', fn ($q) =>
+                $q->where('name', 'ilike', "%{$term}%")
+                  ->orWhere('username', 'ilike', "%{$term}%")
+            );
+        }
+
+        if ($request->filled('cohort_id')) {
+            $query->whereHas('student', fn ($q) =>
+                $q->where('cohort_id', $request->integer('cohort_id'))
+            );
+        }
+
+        if ($request->filled('academic_session_id')) {
+            $query->whereHas('assignment', fn ($q) =>
+                $q->where('academic_session_id', $request->integer('academic_session_id'))
+            );
+        }
+
+        $allInvoices = (clone $query)->get();
+
+        $rows = $allInvoices->map(function ($invoice) {
+            $paid = (float) $invoice->payments->sum('amount');
+            $total = (float) $invoice->total_amount;
+
+            return [
+                'invoice' => $invoice,
+                'paid' => $paid,
+                'balance' => max(0, round($total - $paid, 2)),
+                'total' => $total,
+            ];
+        });
+
+        $fullyPaid = $rows->filter(fn ($r) => $r['balance'] <= 0.009);
+        $partial = $rows->filter(fn ($r) => $r['paid'] > 0.009 && $r['balance'] > 0.009);
+        $unpaid = $rows->filter(fn ($r) => $r['paid'] <= 0.009 && $r['balance'] > 0.009);
+        $overdue = $rows->filter(fn ($r) =>
+            $r['balance'] > 0.009 && $r['invoice']->due_date?->lt(today())
+        );
+
+        $discounted = $rows->filter(fn ($r) => (float) $r['invoice']->discount_amount > 0);
+        $halfFee = $discounted->filter(function ($r) {
+            $subtotal = (float) $r['invoice']->subtotal;
+            return $subtotal > 0 &&
+                abs(((float) $r['invoice']->discount_amount / $subtotal) - 0.5) <= 0.01;
+        });
+        $scholarship = $discounted->filter(fn ($r) =>
+            $r['invoice']->adjustments->contains(fn ($a) =>
+                $a->type === 'discount' &&
+                str_starts_with(strtolower($a->description), 'scholarship:')
+            )
+        );
+
+        $payers = $rows->groupBy(fn ($r) => $r['invoice']->student_id)
+            ->map(function ($items) {
+                return [
+                    'student' => $items->first()['invoice']->student,
+                    'paid' => round($items->sum('paid'), 2),
+                    'balance' => round($items->sum('balance'), 2),
+                ];
+            })->values();
+
+        $monthly = $allInvoices->flatMap(fn ($invoice) => $invoice->payments)
+            ->groupBy(fn ($payment) => $payment->received_at?->format('Y-m') ?? 'Unknown')
+            ->map(fn ($payments, $month) => [
+                'month' => $month,
+                'amount' => round((float) $payments->sum('amount'), 2),
+            ])->sortBy('month')->values();
+
+        return view('admin.finance.index', [
+            'heads' => FeeHead::orderBy('name')->get(),
+            'structures' => FeeStructure::with(['items.feeHead', 'installments'])->latest()->get(),
+            'students' => Student::with(['user', 'cohort', 'program'])->orderBy('id')->get(),
+            'sessions' => AcademicSession::orderByDesc('starts_on')->get(),
+            'cohorts' => Cohort::orderBy('name')->get(),
+            'invoices' => (clone $query)->latest()->paginate(30)->withQueryString(),
+            'financeFilters' => $filters,
+            'financeAnalytics' => [
+                'invoice_count' => $rows->count(),
+                'billed' => round($rows->sum('total'), 2),
+                'collected' => round($rows->sum('paid'), 2),
+                'outstanding' => round($rows->sum('balance'), 2),
+                'fully_paid' => $fullyPaid->count(),
+                'partial' => $partial->count(),
+                'unpaid' => $unpaid->count(),
+                'overdue' => $overdue->count(),
+                'discounted' => $discounted->count(),
+                'half_fee' => $halfFee->count(),
+                'scholarship' => $scholarship->count(),
+                'top_payers' => $payers->filter(fn ($r) => $r['paid'] > 0)->sortByDesc('paid')->take(10)->values(),
+                'lowest_payers' => $payers->filter(fn ($r) => $r['paid'] > 0)->sortBy('paid')->take(10)->values(),
+                'monthly' => $monthly,
+            ],
+        ]);
+    }
+
+    public function exportAnalytics(Request $request)
+    {
+        $request->validate([
+            'search' => ['nullable', 'string', 'max:150'],
+            'cohort_id' => ['nullable', 'integer'],
+            'academic_session_id' => ['nullable', 'integer'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+        ]);
+
+        $query = FeeInvoice::with(['student.user', 'payments' => fn ($q) =>
+            $q->where('status', 'posted')
+        ]);
+
+        if ($request->filled('search')) {
+            $term = trim($request->search);
+            $query->whereHas('student.user', fn ($q) =>
+                $q->where('name', 'ilike', "%{$term}%")
+                  ->orWhere('username', 'ilike', "%{$term}%")
+            );
+        }
+
+        if ($request->filled('cohort_id')) {
+            $query->whereHas('student', fn ($q) =>
+                $q->where('cohort_id', $request->integer('cohort_id'))
+            );
+        }
+
+        if ($request->filled('academic_session_id')) {
+            $query->whereHas('assignment', fn ($q) =>
+                $q->where('academic_session_id', $request->integer('academic_session_id'))
+            );
+        }
+
+        if ($request->filled('from')) {
+            $query->whereDate('issue_date', '>=', $request->date('from'));
+        }
+
+        if ($request->filled('to')) {
+            $query->whereDate('issue_date', '<=', $request->date('to'));
+        }
+
+        $filename = 'nexus-finance-report-' . now()->format('Ymd-His') . '.csv';
+
+        return response()->streamDownload(function () use ($query) {
+            $out = fopen('php://output', 'w');
+            fprintf($out, chr(0xEF).chr(0xBB).chr(0xBF));
+
+            fputcsv($out, [
+                'Invoice', 'Student', 'Roll Number', 'Cohort',
+                'Issue Date', 'Due Date', 'Billed PKR',
+                'Paid PKR', 'Outstanding PKR', 'Payment Status',
+                'Discount PKR', 'Fine PKR',
+            ]);
+
+            $query->orderBy('id')->chunk(200, function ($invoices) use ($out) {
+                foreach ($invoices as $invoice) {
+                    $paid = (float) $invoice->payments->sum('amount');
+                    $total = (float) $invoice->total_amount;
+                    $balance = max(0, round($total - $paid, 2));
+                    $student = $invoice->student;
+                    $user = $student?->user;
+
+                    fputcsv($out, [
+                        $invoice->invoice_number,
+                        $user?->name,
+                        $user?->username,
+                        $student?->cohort?->name,
+                        $invoice->issue_date?->format('Y-m-d'),
+                        $invoice->due_date?->format('Y-m-d'),
+                        number_format($total, 2, '.', ''),
+                        number_format($paid, 2, '.', ''),
+                        number_format($balance, 2, '.', ''),
+                        $balance <= 0.009 ? 'Fully paid' :
+                            ($paid > 0.009 ? 'Partially paid' : 'Unpaid'),
+                        number_format((float) $invoice->discount_amount, 2, '.', ''),
+                        number_format((float) $invoice->fine_amount, 2, '.', ''),
+                    ]);
+                }
+            });
+
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function storeHead(Request $request)
+    {
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:40', 'unique:tenant.fee_heads,code'],
+            'name' => ['required', 'string', 'max:150'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'is_mandatory' => ['nullable', 'boolean'],
+        ]);
+
+        FeeHead::create([
+            ...$data,
+            'code' => strtoupper(trim($data['code'])),
+            'is_mandatory' => $data['is_mandatory'] ?? false,
+        ]);
+
+        return back()->with('status', 'Fee category created.');
+    }
+
+    public function storeStructure(Request $request)
+    {
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:50', 'unique:tenant.fee_structures,code'],
+            'name' => ['required', 'string', 'max:190'],
+            'program_id' => ['nullable', 'exists:tenant.programs,id'],
+            'cohort_id' => ['nullable', 'exists:tenant.cohorts,id'],
+            'academic_session_id' => ['nullable', 'exists:tenant.academic_sessions,id'],
+            'effective_from' => ['nullable', 'date'],
+            'effective_until' => ['nullable', 'date', 'after_or_equal:effective_from'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.fee_head_id' => ['required', 'distinct', 'exists:tenant.fee_heads,id'],
+            'items.*.amount' => ['required', 'numeric', 'gt:0', 'max:999999999'],
+            'installments' => ['required', 'array', 'min:1'],
+            'installments.*.label' => ['required', 'string', 'max:100'],
+            'installments.*.due_date' => ['nullable', 'date'],
+            'installments.*.percentage' => ['required', 'numeric', 'gt:0', 'max:100'],
+        ]);
+
+        $percentageTotal = collect($data['installments'])
+            ->sum(fn ($item) => (float) $item['percentage']);
+
+        if (abs($percentageTotal - 100) > 0.01) {
+            throw ValidationException::withMessages([
+                'installments' => "Installment percentages must total 100%. Current total: {$percentageTotal}%.",
+            ]);
+        }
+
+        if (!empty($data['cohort_id']) && !empty($data['program_id'])) {
+            $cohort = Cohort::findOrFail($data['cohort_id']);
+
+            if ((int) $cohort->program_id !== (int) $data['program_id']) {
+                throw ValidationException::withMessages([
+                    'cohort_id' => 'The cohort does not belong to the selected program.',
+                ]);
+            }
+        }
+
+        DB::connection('tenant')->transaction(function () use ($data) {
+            $structure = FeeStructure::create([
+                'code' => strtoupper(trim($data['code'])),
+                'name' => $data['name'],
+                'program_id' => $data['program_id'] ?? null,
+                'cohort_id' => $data['cohort_id'] ?? null,
+                'academic_session_id' => $data['academic_session_id'] ?? null,
+                'effective_from' => $data['effective_from'] ?? null,
+                'effective_until' => $data['effective_until'] ?? null,
+                'status' => 'active',
+            ]);
+
+            foreach ($data['items'] as $item) {
+                $structure->items()->create([
+                    'fee_head_id' => $item['fee_head_id'],
+                    'amount' => $item['amount'],
+                ]);
+            }
+
+            foreach ($data['installments'] as $index => $installment) {
+                $structure->installments()->create([
+                    'installment_number' => $index + 1,
+                    'label' => $installment['label'],
+                    'due_date' => $installment['due_date'] ?: null,
+                    'percentage' => $installment['percentage'],
+                ]);
+            }
+        });
+
+        return back()->with('status', 'Fee structure and installment schedule created.');
+    }
+
+    public function assignStudent(Request $request)
+    {
+        $data = $request->validate([
+            'student_id' => ['required', 'exists:tenant.students,id'],
+            'fee_structure_id' => ['required', 'exists:tenant.fee_structures,id'],
+            'academic_session_id' => ['nullable', 'exists:tenant.academic_sessions,id'],
+        ]);
+
+        DB::connection('tenant')->transaction(function () use ($data) {
+            $student = Student::with('user')
+                ->lockForUpdate()->findOrFail($data['student_id']);
+
+            $structure = FeeStructure::with([
+                'items.feeHead', 'installments',
+            ])->lockForUpdate()->findOrFail($data['fee_structure_id']);
+
+            if ($structure->status !== 'active') {
+                throw new RuntimeException('This fee structure is not active.');
+            }
+
+            if ($structure->program_id &&
+                (int) $student->program_id !== (int) $structure->program_id) {
+                throw new RuntimeException('Student is not enrolled in the selected program.');
+            }
+
+            if ($structure->cohort_id &&
+                (int) $student->cohort_id !== (int) $structure->cohort_id) {
+                throw new RuntimeException('Student does not belong to the selected cohort.');
+            }
+
+            if ($structure->academic_session_id &&
+                !empty($data['academic_session_id']) &&
+                (int) $structure->academic_session_id !== (int) $data['academic_session_id']) {
+                throw new RuntimeException('Selected session does not match this fee structure.');
+            }
+
+            if ($structure->items->isEmpty() || $structure->installments->isEmpty()) {
+                throw new RuntimeException('Fee structure requires fee items and installments.');
+            }
+
+            if (StudentFeeAssignment::where('student_id', $student->id)
+                ->where('fee_structure_id', $structure->id)->exists()) {
+                throw new RuntimeException('This student already has this fee structure assigned.');
+            }
+
+            $assignment = StudentFeeAssignment::create([
+                'student_id' => $student->id,
+                'fee_structure_id' => $structure->id,
+                'academic_session_id' => $data['academic_session_id']
+                    ?? $structure->academic_session_id,
+                'assigned_by' => Auth::guard('tenant')->id(),
+                'status' => 'active',
+            ]);
+
+            $scholarship = StudentScholarship::where('student_id', $student->id)
+                ->where('status', 'active')
+                ->where(fn ($query) =>
+                    $query->whereNull('starts_on')->orWhereDate('starts_on', '<=', today())
+                )
+                ->where(fn ($query) =>
+                    $query->whereNull('ends_on')->orWhereDate('ends_on', '>=', today())
+                )
+                ->latest()->first();
+
+            $baseItems = $structure->items;
+            $grandTotal = (float) $baseItems->sum('amount');
+
+            foreach ($structure->installments as $installment) {
+                $percentage = (float) $installment->percentage;
+                $invoiceItems = [];
+                $subtotal = 0.0;
+
+                foreach ($baseItems as $item) {
+                    $lineAmount = round(
+                        (float) $item->amount * $percentage / 100,
+                        2
+                    );
+
+                    $subtotal += $lineAmount;
+                    $invoiceItems[] = [
+                        'fee_head_id' => $item->fee_head_id,
+                        'description' => $item->feeHead->name,
+                        'amount' => $lineAmount,
+                    ];
+                }
+
+                $discount = 0.0;
+
+                if ($scholarship) {
+                    if ($scholarship->award_type === 'percentage') {
+                        $discount = round(
+                            $subtotal * (float) $scholarship->value / 100,
+                            2
+                        );
+                    } else {
+                        $discount = round(
+                            (float) $scholarship->value * $percentage / 100,
+                            2
+                        );
+                    }
+
+                    $discount = min($subtotal, max(0, $discount));
+                }
+
+                $total = max(0, round($subtotal - $discount, 2));
+
+                $invoiceNumber = 'NEX-' . strtoupper(Str::random(12));
+
+                $invoice = FeeInvoice::create([
+                    'student_fee_assignment_id' => $assignment->id,
+                    'student_id' => $student->id,
+                    'installment_id' => $installment->id,
+                    'invoice_number' => $invoiceNumber,
+                    'issue_date' => today(),
+                    'due_date' => $installment->due_date ?? today()->addDays(30),
+                    'subtotal' => round($subtotal, 2),
+                    'discount_amount' => $discount,
+                    'fine_amount' => 0,
+                    'total_amount' => $total,
+                    'status' => 'unpaid',
+                    'created_by' => Auth::guard('tenant')->id(),
+                ]);
+
+                foreach ($invoiceItems as $item) {
+                    $invoice->items()->create($item);
+                }
+
+                if ($discount > 0) {
+                    $invoice->adjustments()->create([
+                        'type' => 'discount',
+                        'description' => 'Scholarship: ' . $scholarship->name,
+                        'amount' => $discount,
+                        'created_by' => Auth::guard('tenant')->id(),
+                    ]);
+                }
+            }
+        });
+
+        return back()->with('status', 'Student fee assignment and installment invoices generated.');
+    }
+
+    public function recordPayment(Request $request, FeeInvoice $invoice)
+    {
+        $data = $request->validate([
+            'amount' => ['required', 'numeric', 'gt:0', 'max:999999999'],
+            'payment_method' => ['required', 'in:cash,bank_transfer,cheque,online,other'],
+            'reference' => ['nullable', 'string', 'max:150'],
+        ]);
+
+        $payment = DB::connection('tenant')->transaction(function () use (
+            $data, $invoice
+        ) {
+            $locked = FeeInvoice::lockForUpdate()->findOrFail($invoice->id);
+
+            if (in_array($locked->status, ['void', 'cancelled'], true)) {
+                throw new RuntimeException('Payments cannot be recorded against this invoice.');
+            }
+
+            $paid = (float) $locked->payments()
+                ->where('status', 'posted')->sum('amount');
+
+            $balance = round((float) $locked->total_amount - $paid, 2);
+            $amount = round((float) $data['amount'], 2);
+
+            if ($amount > $balance) {
+                throw new RuntimeException(
+                    "Payment exceeds the outstanding balance of {$balance}."
+                );
+            }
+
+            $payment = FeePayment::create([
+                'fee_invoice_id' => $locked->id,
+                'receipt_number' => 'RCT-' . strtoupper(Str::random(12)),
+                'amount' => $amount,
+                'payment_method' => $data['payment_method'],
+                'reference' => $data['reference'] ?? null,
+                'received_by' => Auth::guard('tenant')->id(),
+                'received_at' => now(),
+                'status' => 'posted',
+            ]);
+
+            $newPaid = $paid + $amount;
+
+            $locked->update([
+                'status' => $newPaid >= (float) $locked->total_amount
+                    ? 'paid'
+                    : 'partial',
+            ]);
+
+            return $payment;
+        });
+
+        return back()->with('status', "Payment recorded. Receipt: {$payment->receipt_number}");
+    }
+
+    public function addFine(Request $request, FeeInvoice $invoice)
+    {
+        $data = $request->validate([
+            'amount' => ['required', 'numeric', 'gt:0', 'max:999999'],
+            'description' => ['required', 'string', 'max:250'],
+        ]);
+
+        DB::connection('tenant')->transaction(function () use ($data, $invoice) {
+            $locked = FeeInvoice::lockForUpdate()->findOrFail($invoice->id);
+
+            if ($locked->paid_amount > 0) {
+                throw new RuntimeException('This invoice already has payments. Fine adjustments require finance review.');
+            }
+
+            $fine = round((float) $locked->fine_amount + (float) $data['amount'], 2);
+
+            FeeInvoiceAdjustment::create([
+                'fee_invoice_id' => $locked->id,
+                'type' => 'fine',
+                'description' => $data['description'],
+                'amount' => $data['amount'],
+                'created_by' => Auth::guard('tenant')->id(),
+            ]);
+
+            $locked->update([
+                'fine_amount' => $fine,
+                'total_amount' => round(
+                    (float) $locked->subtotal -
+                    (float) $locked->discount_amount + $fine,
+                    2
+                ),
+            ]);
+        });
+
+        return back()->with('status', 'Fine adjustment added.');
+    }
+}
