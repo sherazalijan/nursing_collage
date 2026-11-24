@@ -130,7 +130,7 @@ class LibraryController extends Controller
                 throw new RuntimeException('This copy is not currently available.');
             }
 
-            $student = Student::findOrFail($data['student_id']);
+            $student = Student::query()->lockForUpdate()->findOrFail($data['student_id']);
 
             $activeCount = LibraryLoan::where('student_id', $student->id)
                 ->where('status', 'issued')->count();
