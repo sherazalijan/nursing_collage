@@ -7,6 +7,7 @@ use App\Models\ParentStudentLink;
 use App\Models\Student;
 use App\Models\TenantUser;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ParentAccessController extends Controller
@@ -42,39 +43,70 @@ class ParentAccessController extends Controller
             'relationship' => ['required', 'string', 'max:50'],
         ]);
 
-        $parent = TenantUser::whereKey($data['parent_user_id'])
-            ->whereHas('roles', fn ($query) =>
-                $query->where('slug', 'parent')
-            )->first();
+        DB::connection('tenant')->transaction(function () use ($data) {
+            $parent = TenantUser::query()
+                ->lockForUpdate()
+                ->findOrFail($data['parent_user_id']);
 
-        if (!$parent || !$parent->student()->doesntExist()) {
-            // A parent must be an actual parent-role account, not a student account.
-            if (!$parent) {
+            if (
+                $parent->status !== 'active' ||
+                !$parent->roles()->where('slug', 'parent')->exists()
+            ) {
                 throw ValidationException::withMessages([
-                    'parent_user_id' => 'Select a valid parent account.',
+                    'parent_user_id' => 'Select an active parent-role account.',
                 ]);
             }
-        }
 
-        $link = ParentStudentLink::updateOrCreate(
-            [
-                'parent_user_id' => $parent->id,
-                'student_id' => $data['student_id'],
-            ],
-            [
-                'relationship' => $data['relationship'],
-                'status' => 'approved',
-                'approved_by' => auth('tenant')->id(),
-                'approved_at' => now(),
-            ]
-        );
+            // A user who already has a student profile cannot be linked
+            // as their own parent account.
+            if ($parent->student()->exists()) {
+                throw ValidationException::withMessages([
+                    'parent_user_id' => 'A student account cannot also be used as the parent account.',
+                ]);
+            }
+
+            $student = Student::with('user')
+                ->lockForUpdate()
+                ->findOrFail($data['student_id']);
+
+            if ((int) $student->user_id === (int) $parent->id) {
+                throw ValidationException::withMessages([
+                    'student_id' => 'A parent cannot be linked to their own student account.',
+                ]);
+            }
+
+            if (!$student->user || $student->user->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'student_id' => 'The selected student account is not active.',
+                ]);
+            }
+
+            ParentStudentLink::updateOrCreate(
+                [
+                    'parent_user_id' => $parent->id,
+                    'student_id' => $student->id,
+                ],
+                [
+                    'relationship' => $data['relationship'],
+                    'status' => 'approved',
+                    'approved_by' => auth('tenant')->id(),
+                    'approved_at' => now(),
+                ]
+            );
+        });
 
         return back()->with('status', 'Parent access approved.');
     }
 
     public function revoke(ParentStudentLink $link)
     {
-        $link->update(['status' => 'revoked']);
+        DB::connection('tenant')->transaction(function () use ($link) {
+            $lockedLink = ParentStudentLink::query()
+                ->lockForUpdate()
+                ->findOrFail($link->id);
+
+            $lockedLink->update(['status' => 'revoked']);
+        });
 
         return back()->with('status', 'Parent access revoked.');
     }

@@ -94,20 +94,32 @@ class StaffManagementController extends Controller
             ]);
         }
 
-        StaffAttendance::updateOrCreate(
-            [
-                'staff_profile_id' => $data['staff_profile_id'],
-                'attendance_date' => $data['attendance_date'],
-                'shift' => $data['shift'],
-            ],
-            [
-                'status' => $data['status'],
-                'check_in' => $data['check_in'] ?? null,
-                'check_out' => $data['check_out'] ?? null,
-                'remarks' => $data['remarks'] ?? null,
-                'recorded_by' => auth('tenant')->id(),
-            ]
-        );
+        DB::connection('tenant')->transaction(function () use ($data) {
+            $profile = StaffProfile::query()
+                ->lockForUpdate()
+                ->findOrFail($data['staff_profile_id']);
+
+            if ($profile->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'staff_profile_id' => 'Attendance cannot be recorded for an inactive staff profile.',
+                ]);
+            }
+
+            StaffAttendance::updateOrCreate(
+                [
+                    'staff_profile_id' => $profile->id,
+                    'attendance_date' => $data['attendance_date'],
+                    'shift' => $data['shift'],
+                ],
+                [
+                    'status' => $data['status'],
+                    'check_in' => $data['check_in'] ?? null,
+                    'check_out' => $data['check_out'] ?? null,
+                    'remarks' => $data['remarks'] ?? null,
+                    'recorded_by' => auth('tenant')->id(),
+                ]
+            );
+        });
 
         return back()->with('status', 'Staff attendance recorded.');
     }
@@ -121,18 +133,24 @@ class StaffManagementController extends Controller
             'review_note' => ['nullable', 'string', 'max:1500'],
         ]);
 
-        if ($leaveRequest->status !== 'pending') {
-            throw ValidationException::withMessages([
-                'decision' => 'Only pending leave requests can be reviewed.',
-            ]);
-        }
+        DB::connection('tenant')->transaction(function () use ($leaveRequest, $data) {
+            $lockedRequest = StaffLeaveRequest::query()
+                ->lockForUpdate()
+                ->findOrFail($leaveRequest->id);
 
-        $leaveRequest->update([
-            'status' => $data['decision'],
-            'review_note' => $data['review_note'] ?? null,
-            'reviewed_by' => auth('tenant')->id(),
-            'reviewed_at' => now(),
-        ]);
+            if ($lockedRequest->status !== 'pending') {
+                throw ValidationException::withMessages([
+                    'decision' => 'Only pending leave requests can be reviewed.',
+                ]);
+            }
+
+            $lockedRequest->update([
+                'status' => $data['decision'],
+                'review_note' => $data['review_note'] ?? null,
+                'reviewed_by' => auth('tenant')->id(),
+                'reviewed_at' => now(),
+            ]);
+        });
 
         return back()->with('status', 'Leave request ' . $data['decision'] . '.');
     }
