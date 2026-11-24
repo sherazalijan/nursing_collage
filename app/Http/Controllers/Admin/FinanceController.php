@@ -509,7 +509,16 @@ class FinanceController extends Controller
         DB::connection('tenant')->transaction(function () use ($data, $invoice) {
             $locked = FeeInvoice::lockForUpdate()->findOrFail($invoice->id);
 
-            if ($locked->paid_amount > 0) {
+            if (in_array($locked->status, ['void', 'cancelled'], true)) {
+                throw new RuntimeException('Fine adjustments cannot be added to void or cancelled invoices.');
+            }
+
+            // Use posted payment records as the source of truth.
+            $postedPayments = (float) $locked->payments()
+                ->where('status', 'posted')
+                ->sum('amount');
+
+            if ($postedPayments > 0) {
                 throw new RuntimeException('This invoice already has payments. Fine adjustments require finance review.');
             }
 
