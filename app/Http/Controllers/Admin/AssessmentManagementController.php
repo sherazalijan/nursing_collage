@@ -294,6 +294,36 @@ class AssessmentManagementController extends Controller
         }
 
         DB::connection('tenant')->transaction(function () use ($data, $component) {
+            // Lock the enrolled students while marks are being saved.
+            // This closes the gap between the earlier authorization check
+            // and the database writes.
+            $enrollmentQuery = \App\Models\StudentEnrollment::query()
+                ->where('academic_term_id', $component->offering->academic_term_id)
+                ->where('status', 'enrolled');
+
+            if ($component->offering->cohort_id) {
+                $enrollmentQuery->whereHas('student', fn ($query) =>
+                    $query->where('cohort_id', $component->offering->cohort_id)
+                );
+            }
+
+            $currentStudentIds = $enrollmentQuery
+                ->lockForUpdate()
+                ->pluck('student_id')
+                ->map(fn ($id) => (string) $id)
+                ->sort()
+                ->values()
+                ->all();
+
+            $submittedStudentIds = array_map('strval', array_keys($data['marks']));
+            sort($submittedStudentIds);
+
+            if ($currentStudentIds !== $submittedStudentIds) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'marks' => 'Course enrollment changed. Reload the marks page before submitting again.',
+                ]);
+            }
+
             foreach ($data['marks'] as $studentId => $marks) {
                 AssessmentMark::updateOrCreate(
                     [
