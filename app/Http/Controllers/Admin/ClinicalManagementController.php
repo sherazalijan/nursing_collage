@@ -468,7 +468,9 @@ class ClinicalManagementController extends Controller
             'records.*' => ['required', 'in:present,late,absent,excused'],
         ]);
 
-        $expected = $session->rotation->students()->pluck('students.id')
+        $expected = $session->rotation->students()
+            ->wherePivot('status', 'active')
+            ->pluck('students.id')
             ->map(fn ($id) => (string) $id)->sort()->values()->all();
 
         $provided = collect(array_keys($data['records']))
@@ -481,6 +483,30 @@ class ClinicalManagementController extends Controller
         }
 
         DB::connection('tenant')->transaction(function () use ($data, $session, $user) {
+            // Recheck active rotation assignments while locking their rows.
+            $currentStudentIds = DB::connection('tenant')
+                ->table('clinical_rotation_students')
+                ->where('clinical_rotation_id', $session->clinical_rotation_id)
+                ->where('status', 'active')
+                ->lockForUpdate()
+                ->pluck('student_id')
+                ->map(fn ($id) => (string) $id)
+                ->sort()
+                ->values()
+                ->all();
+
+            $submittedStudentIds = collect(array_keys($data['records']))
+                ->map(fn ($id) => (string) $id)
+                ->sort()
+                ->values()
+                ->all();
+
+            if ($currentStudentIds !== $submittedStudentIds) {
+                throw ValidationException::withMessages([
+                    'records' => 'Clinical rotation assignments changed. Reload attendance before submitting.',
+                ]);
+            }
+
             foreach ($data['records'] as $studentId => $status) {
                 ClinicalAttendanceRecord::updateOrCreate(
                     [
