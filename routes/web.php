@@ -626,3 +626,20 @@ Route::get('/', function () {
         \Illuminate\Support\Facades\Route::get('/', 'index')->name('');
         \Illuminate\Support\Facades\Route::get('/export', 'export')->name('.export');
     });
+
+// NEXUS Class and Section Management
+\Illuminate\Support\Facades\Route::middleware([
+    'web',
+    \App\Http\Middleware\ResolveTenant::class,
+    \App\Http\Middleware\EnsureTenantAuthenticated::class,
+    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+])->prefix('admin/academics/classes')
+    ->name('tenant.admin.academics.classes')
+    ->controller(\App\Http\Controllers\Admin\AcademicClassController::class)
+    ->group(function () {
+        \Illuminate\Support\Facades\Route::get('/', 'index')->name('');
+        \Illuminate\Support\Facades\Route::post('/', 'store')->name('.store');
+        \Illuminate\Support\Facades\Route::put('/{classId}', 'update')->name('.update');
+        \Illuminate\Support\Facades\Route::post('/{classId}/students', 'addStudent')->name('.students.add');
+        \Illuminate\Support\Facades\Route::delete('/{classId}/students/{studentId}', 'removeStudent')->name('.students.remove');
+    });
