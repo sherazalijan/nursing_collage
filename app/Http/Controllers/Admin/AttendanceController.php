@@ -137,13 +137,15 @@ class AttendanceController extends Controller
                 ->where('academic_term_id', $session->offering->academic_term_id)
                 ->where('status', 'enrolled');
 
-            if ($session->offering->cohort_id) {
+            $cohortId = $session->cohort_id ?: $session->offering->cohort_id;
+
+            if ($cohortId) {
                 $enrollmentQuery->whereIn(
                     'student_id',
                     DB::connection('tenant')
                         ->table('students')
                         ->select('id')
-                        ->where('cohort_id', $session->offering->cohort_id)
+                        ->where('cohort_id', $cohortId)
                 );
             }
 
