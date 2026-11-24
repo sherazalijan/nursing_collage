@@ -135,6 +135,8 @@ class ClinicalManagementController extends Controller
 
     public function storeSite(Request $request)
     {
+        $this->authorizeClinicalAdmin();
+
         $data = $request->validate([
             'code' => ['required', 'string', 'max:40', 'unique:tenant.hospital_sites,code'],
             'name' => ['required', 'string', 'max:190'],
@@ -151,6 +153,8 @@ class ClinicalManagementController extends Controller
 
     public function storeWard(Request $request)
     {
+        $this->authorizeClinicalAdmin();
+
         $data = $request->validate([
             'hospital_site_id' => ['required', 'exists:tenant.hospital_sites,id'],
             'code' => ['required', 'string', 'max:40'],
@@ -168,6 +172,8 @@ class ClinicalManagementController extends Controller
 
     public function storePreceptor(Request $request)
     {
+        $this->authorizeClinicalAdmin();
+
         $data = $request->validate([
             'hospital_site_id' => ['required', 'exists:tenant.hospital_sites,id'],
             'hospital_ward_id' => ['nullable', 'exists:tenant.hospital_wards,id'],
@@ -195,6 +201,8 @@ class ClinicalManagementController extends Controller
 
     public function storeRotation(Request $request)
     {
+        $this->authorizeClinicalAdmin();
+
         $data = $request->validate([
             'code' => ['required', 'string', 'max:60', 'unique:tenant.clinical_rotations,code'],
             'course_offering_id' => ['required', 'exists:tenant.course_offerings,id'],
@@ -305,6 +313,8 @@ class ClinicalManagementController extends Controller
 
     public function storeSession(Request $request)
     {
+        $this->authorizeClinicalAdmin();
+
         $data = $request->validate([
             'clinical_rotation_id' => ['required', 'exists:tenant.clinical_rotations,id'],
             'session_date' => ['required', 'date'],
@@ -380,6 +390,8 @@ class ClinicalManagementController extends Controller
 
     public function storeCompetency(Request $request)
     {
+        $this->authorizeClinicalAdmin();
+
         $data = $request->validate([
             'code' => ['required', 'string', 'max:50', 'unique:tenant.clinical_competencies,code'],
             'name' => ['required', 'string', 'max:190'],
@@ -408,21 +420,18 @@ class ClinicalManagementController extends Controller
 
         $rotation = ClinicalRotation::findOrFail($data['clinical_rotation_id']);
 
+        $this->authorizeClinicalRotation($rotation);
+
         abort_unless(
-            $rotation->students()->where('students.id', $data['student_id'])
+            $rotation->students()
+                ->where('students.id', $data['student_id'])
+                ->wherePivot('status', 'active')
                 ->exists(),
             403,
-            'Student is not assigned to this rotation.'
+            'Student is not actively assigned to this rotation.'
         );
 
         $user = Auth::guard('tenant')->user();
-
-        abort_unless(
-            $user->hasRole('college_admin') ||
-            $user->hasRole('clinical_instructor') ||
-            $user->hasRole('teacher'),
-            403
-        );
 
         StudentCompetencyAssessment::create([
             ...$data,
@@ -442,11 +451,7 @@ class ClinicalManagementController extends Controller
 
         $user = Auth::guard('tenant')->user();
 
-        abort_unless(
-            $user->hasRole('college_admin') ||
-            $session->instructor_user_id === $user->id,
-            403
-        );
+        $this->authorizeClinicalSession($session);
 
         return view('admin.clinical.attendance', compact('session'));
     }
@@ -456,11 +461,7 @@ class ClinicalManagementController extends Controller
         $session = ClinicalRotationSession::with('rotation')->findOrFail($sessionId);
         $user = Auth::guard('tenant')->user();
 
-        abort_unless(
-            $user->hasRole('college_admin') ||
-            $session->instructor_user_id === $user->id,
-            403
-        );
+        $this->authorizeClinicalSession($session);
 
         $data = $request->validate([
             'records' => ['required', 'array'],
@@ -508,11 +509,19 @@ class ClinicalManagementController extends Controller
         $log = ClinicalLogEntry::findOrFail($logId);
         $user = Auth::guard('tenant')->user();
 
-        $authorized = $user->hasRole('college_admin') ||
-            $user->hasRole('clinical_instructor') ||
-            $user->hasRole('teacher');
+        $rotation = ClinicalRotation::findOrFail($log->clinical_rotation_id);
+        $this->authorizeClinicalRotation($rotation);
 
-        abort_unless($authorized, 403);
+        // When a log references a specific session, its instructor must
+        // also be the authenticated instructor reviewing that log.
+        if ($log->clinical_rotation_session_id) {
+            $session = ClinicalRotationSession::query()
+                ->whereKey($log->clinical_rotation_session_id)
+                ->where('clinical_rotation_id', $rotation->id)
+                ->firstOrFail();
+
+            $this->authorizeClinicalSession($session);
+        }
 
         $log->update([
             'status' => $data['decision'],
@@ -523,4 +532,60 @@ class ClinicalManagementController extends Controller
 
         return back()->with('status', 'Clinical log reviewed.');
     }
+
+    private function authorizeClinicalAdmin(): void
+    {
+        $user = Auth::guard('tenant')->user();
+
+        abort_unless(
+            $user && $user->hasRole('college_admin'),
+            403,
+            'Only a college administrator can manage clinical infrastructure.'
+        );
+    }
+
+    private function authorizeClinicalRotation(ClinicalRotation $rotation): void
+    {
+        $user = Auth::guard('tenant')->user();
+
+        if ($user && $user->hasRole('college_admin')) {
+            return;
+        }
+
+        abort_unless(
+            $user && $user->hasRole('clinical_instructor'),
+            403,
+            'Clinical instructor access is required.'
+        );
+
+        $assigned = DB::connection('tenant')
+            ->table('clinical_rotation_sessions')
+            ->where('clinical_rotation_id', $rotation->id)
+            ->where('instructor_user_id', $user->id)
+            ->exists();
+
+        abort_unless(
+            $assigned,
+            403,
+            'You are not assigned to this clinical rotation.'
+        );
+    }
+
+    private function authorizeClinicalSession(ClinicalRotationSession $session): void
+    {
+        $user = Auth::guard('tenant')->user();
+
+        if ($user && $user->hasRole('college_admin')) {
+            return;
+        }
+
+        abort_unless(
+            $user &&
+            $user->hasRole('clinical_instructor') &&
+            (int) $session->instructor_user_id === (int) $user->id,
+            403,
+            'You are not assigned to this clinical session.'
+        );
+    }
+
 }
