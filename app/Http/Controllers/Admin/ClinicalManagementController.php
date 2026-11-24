@@ -28,26 +28,108 @@ class ClinicalManagementController extends Controller
 {
     public function index()
     {
+        $user = Auth::guard('tenant')->user();
+
+        // College administrators retain the full college-wide dashboard.
+        if ($user->hasRole('college_admin')) {
+            return view('admin.clinical.index', [
+                'sites' => HospitalSite::with('wards')->orderBy('name')->get(),
+                'wards' => HospitalWard::with('site')->orderBy('name')->get(),
+                'preceptors' => HospitalPreceptor::with('site', 'ward')->get(),
+                'rotations' => ClinicalRotation::with([
+                    'site', 'ward', 'cohort', 'offering.subject',
+                    'students.user', 'sessions',
+                ])->latest()->get(),
+                'offerings' => CourseOffering::with('subject', 'term.program')->get(),
+                'cohorts' => Cohort::with('program')->get(),
+                'students' => Student::with('user', 'cohort')->get(),
+                'instructors' => TenantUser::where('status', 'active')
+                    ->whereHas('roles', fn ($q) => $q->whereIn('slug', [
+                        'clinical_instructor', 'teacher',
+                    ]))->get(),
+                'competencies' => ClinicalCompetency::orderBy('category')
+                    ->orderBy('name')->get(),
+                'logs' => ClinicalLogEntry::with([
+                    'student.user', 'rotation', 'session',
+                ])->latest()->limit(50)->get(),
+            ]);
+        }
+
+        // A clinical instructor only sees rotations with sessions
+        // explicitly assigned to their authenticated user account.
+        abort_unless(
+            $user->hasRole('clinical_instructor'),
+            403,
+            'Clinical access requires an explicit instructor assignment.'
+        );
+
+        $rotationIds = ClinicalRotationSession::query()
+            ->where('instructor_user_id', $user->id)
+            ->select('clinical_rotation_id')
+            ->distinct()
+            ->pluck('clinical_rotation_id');
+
+        $rotations = ClinicalRotation::with([
+            'site',
+            'ward',
+            'cohort',
+            'offering.subject',
+            'students.user',
+            'sessions' => fn ($query) =>
+                $query->where('instructor_user_id', $user->id),
+        ])
+            ->whereIn('id', $rotationIds)
+            ->latest()
+            ->get();
+
+        $siteIds = $rotations->pluck('hospital_site_id')->unique()->values();
+        $wardIds = $rotations->pluck('hospital_ward_id')->unique()->values();
+
+        $studentIds = DB::connection('tenant')
+            ->table('clinical_rotation_students')
+            ->whereIn('clinical_rotation_id', $rotationIds)
+            ->where('status', 'active')
+            ->pluck('student_id')
+            ->unique()
+            ->values();
+
         return view('admin.clinical.index', [
-            'sites' => HospitalSite::with('wards')->orderBy('name')->get(),
-            'wards' => HospitalWard::with('site')->orderBy('name')->get(),
-            'preceptors' => HospitalPreceptor::with('site', 'ward')->get(),
-            'rotations' => ClinicalRotation::with([
-                'site', 'ward', 'cohort', 'offering.subject',
-                'students.user', 'sessions',
-            ])->latest()->get(),
-            'offerings' => CourseOffering::with('subject', 'term.program')->get(),
-            'cohorts' => Cohort::with('program')->get(),
-            'students' => Student::with('user', 'cohort')->get(),
-            'instructors' => TenantUser::where('status', 'active')
-                ->whereHas('roles', fn ($q) => $q->whereIn('slug', [
-                    'clinical_instructor', 'teacher',
-                ]))->get(),
-            'competencies' => ClinicalCompetency::orderBy('category')
-                ->orderBy('name')->get(),
+            'sites' => HospitalSite::with([
+                'wards' => fn ($query) => $query->whereIn('id', $wardIds),
+            ])->whereIn('id', $siteIds)->orderBy('name')->get(),
+
+            'wards' => HospitalWard::with('site')
+                ->whereIn('id', $wardIds)->orderBy('name')->get(),
+
+            'preceptors' => HospitalPreceptor::with('site', 'ward')
+                ->whereIn('hospital_site_id', $siteIds)
+                ->where(function ($query) use ($wardIds) {
+                    $query->whereNull('hospital_ward_id')
+                        ->orWhereIn('hospital_ward_id', $wardIds);
+                })->get(),
+
+            'rotations' => $rotations,
+
+            'offerings' => CourseOffering::with('subject', 'term.program')
+                ->whereIn('id', $rotations->pluck('course_offering_id'))
+                ->get(),
+
+            'cohorts' => Cohort::with('program')
+                ->whereIn('id', $rotations->pluck('cohort_id'))
+                ->get(),
+
+            'students' => Student::with('user', 'cohort')
+                ->whereIn('id', $studentIds)->get(),
+
+            'instructors' => TenantUser::whereKey($user->id)->get(),
+
+            'competencies' => ClinicalCompetency::where('status', 'active')
+                ->orderBy('category')->orderBy('name')->get(),
+
             'logs' => ClinicalLogEntry::with([
                 'student.user', 'rotation', 'session',
-            ])->latest()->limit(50)->get(),
+            ])->whereIn('clinical_rotation_id', $rotationIds)
+                ->latest()->limit(50)->get(),
         ]);
     }
 
