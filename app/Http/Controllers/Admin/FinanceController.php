@@ -10,6 +10,7 @@ use App\Models\FeeInvoice;
 use App\Models\FeeInvoiceAdjustment;
 use App\Models\FeeInvoiceItem;
 use App\Models\FeePayment;
+use App\Models\FeeRefund;
 use App\Models\FeeStructure;
 use App\Models\FeeStructureInstallment;
 use App\Models\Student;
@@ -31,6 +32,7 @@ class FinanceController extends Controller
         $query = FeeInvoice::with([
             'student.user', 'student.cohort', 'assignment',
             'payments' => fn ($q) => $q->where('status', 'posted'),
+            'payments.refunds',
             'adjustments',
         ]);
 
@@ -57,7 +59,7 @@ class FinanceController extends Controller
         $allInvoices = (clone $query)->get();
 
         $rows = $allInvoices->map(function ($invoice) {
-            $paid = (float) $invoice->payments->sum('amount');
+            $paid = (float) $invoice->paid_amount;
             $total = (float) $invoice->total_amount;
 
             return [
@@ -462,8 +464,7 @@ class FinanceController extends Controller
                 throw new RuntimeException('Payments cannot be recorded against this invoice.');
             }
 
-            $paid = (float) $locked->payments()
-                ->where('status', 'posted')->sum('amount');
+            $paid = (float) $locked->paid_amount;
 
             $balance = round((float) $locked->total_amount - $paid, 2);
             $amount = round((float) $data['amount'], 2);
@@ -544,4 +545,160 @@ class FinanceController extends Controller
 
         return back()->with('status', 'Fine adjustment added.');
     }
+
+    public function requestRefund(Request $request, FeePayment $payment)
+    {
+        $user = Auth::guard('tenant')->user();
+
+        abort_unless(
+            $user->hasRole('college_admin') || $user->hasRole('accountant'),
+            403
+        );
+
+        $data = $request->validate([
+            'amount' => ['required', 'numeric', 'gt:0', 'max:999999999'],
+            'reason' => ['required', 'string', 'min:5', 'max:1000'],
+        ]);
+
+        $refund = DB::connection('tenant')->transaction(function () use (
+            $data, $payment, $user
+        ) {
+            $invoice = FeeInvoice::query()
+                ->lockForUpdate()
+                ->findOrFail($payment->fee_invoice_id);
+
+            $lockedPayment = FeePayment::query()
+                ->lockForUpdate()
+                ->findOrFail($payment->id);
+
+            if ($lockedPayment->status !== 'posted') {
+                throw new RuntimeException('Only posted payments can be refunded.');
+            }
+
+            if (in_array($invoice->status, ['void', 'cancelled'], true)) {
+                throw new RuntimeException('This invoice cannot be refunded.');
+            }
+
+            // Pending requests reserve funds; approved requests consume them.
+            $reserved = (float) FeeRefund::query()
+                ->where('fee_payment_id', $lockedPayment->id)
+                ->whereIn('status', ['pending', 'approved'])
+                ->sum('amount');
+
+            $available = round(
+                (float) $lockedPayment->amount - $reserved,
+                2
+            );
+            $amount = round((float) $data['amount'], 2);
+
+            if ($amount > $available || $available <= 0) {
+                throw ValidationException::withMessages([
+                    'amount' => "Remaining refundable amount: PKR {$available}.",
+                ]);
+            }
+
+            return FeeRefund::create([
+                'fee_payment_id' => $lockedPayment->id,
+                'amount' => $amount,
+                'reason' => trim($data['reason']),
+                'status' => 'pending',
+                'requested_by' => $user->id,
+            ]);
+        });
+
+        return back()->with(
+            'status',
+            "Refund request #{$refund->id} submitted for approval."
+        );
+    }
+
+    public function decideRefund(Request $request, FeeRefund $refund)
+    {
+        $user = Auth::guard('tenant')->user();
+
+        // Only the college administrator may approve or reject refunds.
+        abort_unless($user->hasRole('college_admin'), 403);
+
+        $data = $request->validate([
+            'decision' => ['required', 'in:approved,rejected'],
+        ]);
+
+        $paymentReference = FeePayment::findOrFail($refund->fee_payment_id);
+
+        DB::connection('tenant')->transaction(function () use (
+            $refund, $paymentReference, $data, $user
+        ) {
+            // All finance operations use invoice -> payment lock ordering.
+            $invoice = FeeInvoice::query()
+                ->lockForUpdate()
+                ->findOrFail($paymentReference->fee_invoice_id);
+
+            $payment = FeePayment::query()
+                ->lockForUpdate()
+                ->findOrFail($paymentReference->id);
+
+            $lockedRefund = FeeRefund::query()
+                ->lockForUpdate()
+                ->findOrFail($refund->id);
+
+            if ((int) $lockedRefund->fee_payment_id !== (int) $payment->id) {
+                throw new RuntimeException('Refund payment reference changed.');
+            }
+
+            if ($lockedRefund->status !== 'pending') {
+                throw new RuntimeException('This refund has already been decided.');
+            }
+
+            if ($payment->status !== 'posted') {
+                throw new RuntimeException('Original payment is no longer posted.');
+            }
+
+            if ($data['decision'] === 'approved') {
+                $previouslyApproved = (float) FeeRefund::query()
+                    ->where('fee_payment_id', $payment->id)
+                    ->where('status', 'approved')
+                    ->where('id', '<>', $lockedRefund->id)
+                    ->sum('amount');
+
+                if (
+                    $previouslyApproved + (float) $lockedRefund->amount
+                    > (float) $payment->amount + 0.001
+                ) {
+                    throw new RuntimeException(
+                        'Refunds cannot exceed the original payment.'
+                    );
+                }
+            }
+
+            $lockedRefund->update([
+                'status' => $data['decision'],
+                'approved_by' => $user->id,
+                'processed_at' => now(),
+            ]);
+
+            if ($data['decision'] === 'approved') {
+                // Original receipt remains unchanged. The invoice's net paid
+                // accessor deducts approved refunds.
+                $netPaid = (float) $invoice->paid_amount;
+
+                if ($netPaid >= (float) $invoice->total_amount - 0.001) {
+                    $status = 'paid';
+                } elseif ($netPaid > 0) {
+                    $status = 'partial';
+                } elseif ($invoice->due_date && $invoice->due_date->lt(today())) {
+                    $status = 'overdue';
+                } else {
+                    $status = 'unpaid';
+                }
+
+                $invoice->update(['status' => $status]);
+            }
+        });
+
+        return back()->with(
+            'status',
+            'Refund request ' . $data['decision'] . '.'
+        );
+    }
+
 }

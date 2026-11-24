@@ -208,7 +208,47 @@
                             Fully paid
                         @endif
                         @foreach($invoice->payments as $payment)
-                            <div class="tag">{{ $payment->receipt_number }} — PKR {{ number_format((float)$payment->amount, 2) }}</div>
+                            <div class="tag">
+                                {{ $payment->receipt_number }} — PKR {{ number_format((float)$payment->amount, 2) }}
+                            </div>
+
+                            @php
+                                $refundReserved = $payment->refunds
+                                    ->whereIn('status', ['pending', 'approved'])
+                                    ->sum('amount');
+                                $refundAvailable = max(
+                                    0,
+                                    round((float)$payment->amount - (float)$refundReserved, 2)
+                                );
+                            @endphp
+
+                            @if($refundAvailable > 0)
+                                <form method="POST" action="{{ route('tenant.finance.refunds.store', $payment) }}">
+                                    @csrf
+                                    <input type="number" name="amount" min="0.01"
+                                           max="{{ $refundAvailable }}" step="0.01"
+                                           placeholder="Refund amount (PKR)" required>
+                                    <input name="reason" maxlength="1000"
+                                           placeholder="Refund reason" required>
+                                    <button type="submit">Request refund</button>
+                                </form>
+                            @endif
+
+                            @foreach($payment->refunds as $refund)
+                                <div class="tag">
+                                    Refund #{{ $refund->id }}:
+                                    PKR {{ number_format((float)$refund->amount, 2) }}
+                                    — {{ ucfirst($refund->status) }}
+                                </div>
+
+                                @if($refund->status === 'pending' && auth('tenant')->user()->hasRole('college_admin'))
+                                    <form method="POST" action="{{ route('tenant.finance.refunds.decision', $refund) }}">
+                                        @csrf
+                                        <button type="submit" name="decision" value="approved">Approve refund</button>
+                                        <button type="submit" name="decision" value="rejected">Reject refund</button>
+                                    </form>
+                                @endif
+                            @endforeach
                         @endforeach
                     </td>
                 </tr>

@@ -280,6 +280,14 @@ Route::get('/', function () {
     \Illuminate\Support\Facades\Route::post('/invoices/{invoice}/fines', [
         \App\Http\Controllers\Admin\FinanceController::class, 'addFine',
     ])->name('fines.store');
+
+    \Illuminate\Support\Facades\Route::post('/payments/{payment}/refunds', [
+        \App\Http\Controllers\Admin\FinanceController::class, 'requestRefund',
+    ])->name('refunds.store');
+
+    \Illuminate\Support\Facades\Route::post('/refunds/{refund}/decision', [
+        \App\Http\Controllers\Admin\FinanceController::class, 'decideRefund',
+    ])->name('refunds.decision');
 });
 
 \Illuminate\Support\Facades\Route::middleware([
