@@ -682,3 +682,55 @@ Route::middleware([
           \App\Http\Controllers\Admin\AcademicClassAttendanceController::class, 'printRegister',
       ])->name('print');
   });
+
+// College-wide attendance analytics and reporting.
+\Illuminate\Support\Facades\Route::middleware([
+    \App\Http\Middleware\ResolveTenant::class,
+    \App\Http\Middleware\EnsureTenantAuthenticated::class,
+    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+])->prefix('admin/attendance/analytics')
+  ->name('tenant.admin.attendance.analytics.')
+  ->group(function () {
+      \Illuminate\Support\Facades\Route::get('/', [
+          \App\Http\Controllers\Admin\AttendanceAnalyticsController::class, 'index',
+      ])->name('index');
+
+      \Illuminate\Support\Facades\Route::get('/export', [
+          \App\Http\Controllers\Admin\AttendanceAnalyticsController::class, 'export',
+      ])->name('export');
+  });
+
+
+// Individual student attendance history and printable reports.
+\Illuminate\Support\Facades\Route::middleware([
+    \App\Http\Middleware\ResolveTenant::class,
+    \App\Http\Middleware\EnsureTenantAuthenticated::class,
+    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+])->prefix('admin/attendance/analytics')
+  ->name('tenant.admin.attendance.analytics.')
+  ->group(function () {
+      \Illuminate\Support\Facades\Route::get('/students/{studentId}', [
+          \App\Http\Controllers\Admin\AttendanceAnalyticsController::class, 'student',
+      ])->name('student');
+
+      \Illuminate\Support\Facades\Route::get('/print', [
+          \App\Http\Controllers\Admin\AttendanceAnalyticsController::class, 'print',
+      ])->name('print');
+  });
+
+
+// NEXUS: Student section transfers
+\Illuminate\Support\Facades\Route::middleware([
+    \App\Http\Middleware\EnsureTenantAuthenticated::class,
+    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+])->group(function () {
+    \Illuminate\Support\Facades\Route::get(
+        '/admin/academics/section-transfers',
+        [\App\Http\Controllers\Admin\SectionTransferController::class, 'index']
+    )->name('tenant.admin.academics.section-transfers.index');
+
+    \Illuminate\Support\Facades\Route::post(
+        '/admin/academics/section-transfers',
+        [\App\Http\Controllers\Admin\SectionTransferController::class, 'store']
+    )->name('tenant.admin.academics.section-transfers.store');
+});
