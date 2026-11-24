@@ -25,4 +25,14 @@ class FeeRefund extends Model
     {
         return $this->belongsTo(FeePayment::class, 'fee_payment_id');
     }
+
+    public function requester()
+    {
+        return $this->belongsTo(TenantUser::class, 'requested_by');
+    }
+
+    public function approver()
+    {
+        return $this->belongsTo(TenantUser::class, 'approved_by');
+    }
 }

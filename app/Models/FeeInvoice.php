@@ -52,10 +52,24 @@ class FeeInvoice extends Model
         return $this->hasMany(FeeInvoiceAdjustment::class);
     }
 
+    public function getRefundedAmountAttribute(): float
+    {
+        return (float) FeeRefund::query()
+            ->where('status', 'approved')
+            ->whereHas('payment', fn ($query) =>
+                $query->where('fee_invoice_id', $this->id)
+                    ->where('status', 'posted')
+            )
+            ->sum('amount');
+    }
+
     public function getPaidAmountAttribute(): float
     {
-        return (float) $this->payments()
-            ->where('status', 'posted')->sum('amount');
+        $grossPayments = (float) $this->payments()
+            ->where('status', 'posted')
+            ->sum('amount');
+
+        return max(0, round($grossPayments - $this->refunded_amount, 2));
     }
 
     public function getBalanceAttribute(): float

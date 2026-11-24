@@ -26,4 +26,9 @@ class FeePayment extends Model
     {
         return $this->belongsTo(FeeInvoice::class, 'fee_invoice_id');
     }
+
+    public function refunds()
+    {
+        return $this->hasMany(FeeRefund::class, 'fee_payment_id');
+    }
 }
