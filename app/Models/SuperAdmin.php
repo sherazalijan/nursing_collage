@@ -19,12 +19,14 @@ class SuperAdmin extends Authenticatable
         'password',
         'mfa_enabled',
         'mfa_secret',
+        'mfa_recovery_codes',
     ];
 
     protected $hidden = [
         'password',
         'remember_token',
         'mfa_secret',
+        'mfa_recovery_codes',
     ];
 
     protected function casts(): array
@@ -33,6 +35,8 @@ class SuperAdmin extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'mfa_enabled' => 'boolean',
+            'mfa_secret' => 'encrypted',
+            'mfa_recovery_codes' => 'array',
         ];
     }
 }

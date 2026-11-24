@@ -583,3 +583,29 @@ Route::get('/', function () {
         ])->name('colleges.status');
     });
 });
+
+// Mandatory multi-factor authentication for NEXUS platform administrators.
+\Illuminate\Support\Facades\Route::prefix('platform')
+    ->name('platform.')
+    ->middleware(\App\Http\Middleware\EnsurePlatformAuthenticated::class)
+    ->group(function () {
+        \Illuminate\Support\Facades\Route::get('/mfa/setup', [
+            \App\Http\Controllers\Platform\PlatformAuthController::class,
+            'showMfaSetup',
+        ])->name('mfa.setup');
+
+        \Illuminate\Support\Facades\Route::post('/mfa/setup', [
+            \App\Http\Controllers\Platform\PlatformAuthController::class,
+            'verifyMfaSetup',
+        ])->middleware('throttle:5,1')->name('mfa.setup.verify');
+
+        \Illuminate\Support\Facades\Route::get('/mfa/challenge', [
+            \App\Http\Controllers\Platform\PlatformAuthController::class,
+            'showMfaChallenge',
+        ])->name('mfa.challenge');
+
+        \Illuminate\Support\Facades\Route::post('/mfa/challenge', [
+            \App\Http\Controllers\Platform\PlatformAuthController::class,
+            'verifyMfaChallenge',
+        ])->middleware('throttle:5,1')->name('mfa.challenge.verify');
+    });
