@@ -643,3 +643,21 @@ Route::get('/', function () {
         \Illuminate\Support\Facades\Route::post('/{classId}/students', 'addStudent')->name('.students.add');
         \Illuminate\Support\Facades\Route::delete('/{classId}/students/{studentId}', 'removeStudent')->name('.students.remove');
     });
+
+
+// Class-to-subject offering management
+Route::middleware([
+    \App\Http\Middleware\ResolveTenant::class,
+    \App\Http\Middleware\EnsureTenantAuthenticated::class,
+    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+])->prefix('admin/academics/classes/{classId}/subjects')
+  ->name('tenant.admin.academics.classes.subjects.')
+  ->group(function () {
+      Route::get('/', [\App\Http\Controllers\Admin\AcademicClassOfferingController::class, 'index'])
+          ->name('index');
+      Route::post('/', [\App\Http\Controllers\Admin\AcademicClassOfferingController::class, 'store'])
+          ->name('store');
+      Route::delete('/{linkId}', [\App\Http\Controllers\Admin\AcademicClassOfferingController::class, 'destroy'])
+          ->name('destroy');
+  });
+
