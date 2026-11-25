@@ -11,7 +11,7 @@ class AcademicRosterController extends Controller
 {
     public function index(Request $request)
     {
-        $classes = DB::table('academic_classes as c')
+        $classes = DB::connection('tenant')->table('academic_classes as c')
             ->join('programs as p', 'p.id', '=', 'c.program_id')
             ->join('academic_terms as t', 't.id', '=', 'c.academic_term_id')
             ->where('c.status', 'active')
@@ -30,13 +30,13 @@ class AcademicRosterController extends Controller
         $activeCount = 0;
 
         if ($request->filled('class_id')) {
-            $class = DB::table('academic_classes')
+            $class = DB::connection('tenant')->table('academic_classes')
                 ->where('id', $request->integer('class_id'))
                 ->where('status', 'active')
                 ->first();
 
             if ($class) {
-                $students = DB::table('academic_class_memberships as m')
+                $students = DB::connection('tenant')->table('academic_class_memberships as m')
                     ->join('students as s', 's.id', '=', 'm.student_id')
                     ->leftJoin('users as u', 'u.id', '=', 's.user_id')
                     ->where('m.academic_class_id', $class->id)
@@ -53,12 +53,12 @@ class AcademicRosterController extends Controller
 
                 $activeCount = $students->count();
 
-                $alreadyInClass = DB::table('academic_class_memberships')
+                $alreadyInClass = DB::connection('tenant')->table('academic_class_memberships')
                     ->where('academic_class_id', $class->id)
                     ->where('status', 'active')
                     ->select('student_id');
 
-                $availableStudents = DB::table('students as s')
+                $availableStudents = DB::connection('tenant')->table('students as s')
                     ->leftJoin('users as u', 'u.id', '=', 's.user_id')
                     ->where('s.program_id', $class->program_id)
                     ->where(function ($query) use ($class) {
@@ -91,18 +91,18 @@ class AcademicRosterController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'class_id' => ['required', 'integer', 'exists:academic_classes,id'],
-            'student_id' => ['required', 'integer', 'exists:students,id'],
+            'class_id' => ['required', 'integer', 'exists:tenant.academic_classes,id'],
+            'student_id' => ['required', 'integer', 'exists:tenant.students,id'],
         ]);
 
-        DB::transaction(function () use ($data) {
-            $class = DB::table('academic_classes')
+        DB::connection('tenant')->transaction(function () use ($data) {
+            $class = DB::connection('tenant')->table('academic_classes')
                 ->where('id', $data['class_id'])
                 ->where('status', 'active')
                 ->lockForUpdate()
                 ->first();
 
-            $student = DB::table('students')
+            $student = DB::connection('tenant')->table('students')
                 ->where('id', $data['student_id'])
                 ->lockForUpdate()
                 ->first();
@@ -121,7 +121,7 @@ class AcademicRosterController extends Controller
                 ]);
             }
 
-            $existing = DB::table('academic_class_memberships')
+            $existing = DB::connection('tenant')->table('academic_class_memberships')
                 ->where('student_id', $student->id)
                 ->where('status', 'active')
                 ->exists();
@@ -132,7 +132,7 @@ class AcademicRosterController extends Controller
                 ]);
             }
 
-            $count = DB::table('academic_class_memberships')
+            $count = DB::connection('tenant')->table('academic_class_memberships')
                 ->where('academic_class_id', $class->id)
                 ->where('status', 'active')
                 ->count();
@@ -143,7 +143,7 @@ class AcademicRosterController extends Controller
                 ]);
             }
 
-            DB::table('academic_class_memberships')->insert([
+            DB::connection('tenant')->table('academic_class_memberships')->insert([
                 'academic_class_id' => $class->id,
                 'student_id' => $student->id,
                 'joined_on' => now()->toDateString(),
@@ -163,11 +163,11 @@ class AcademicRosterController extends Controller
     public function destroy(Request $request, int $membership)
     {
         $data = $request->validate([
-            'class_id' => ['required', 'integer', 'exists:academic_classes,id'],
+            'class_id' => ['required', 'integer', 'exists:tenant.academic_classes,id'],
             'remarks' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $updated = DB::table('academic_class_memberships')
+        $updated = DB::connection('tenant')->table('academic_class_memberships')
             ->where('id', $membership)
             ->where('academic_class_id', $data['class_id'])
             ->where('status', 'active')
@@ -192,10 +192,10 @@ class AcademicRosterController extends Controller
     public function print(Request $request)
     {
         $data = $request->validate([
-            'class_id' => ['required', 'integer', 'exists:academic_classes,id'],
+            'class_id' => ['required', 'integer', 'exists:tenant.academic_classes,id'],
         ]);
 
-        $class = DB::table('academic_classes as c')
+        $class = DB::connection('tenant')->table('academic_classes as c')
             ->join('programs as p', 'p.id', '=', 'c.program_id')
             ->join('academic_terms as t', 't.id', '=', 'c.academic_term_id')
             ->where('c.id', $data['class_id'])
@@ -208,7 +208,7 @@ class AcademicRosterController extends Controller
 
         abort_unless($class, 404);
 
-        $students = DB::table('academic_class_memberships as m')
+        $students = DB::connection('tenant')->table('academic_class_memberships as m')
             ->join('students as s', 's.id', '=', 'm.student_id')
             ->leftJoin('users as u', 'u.id', '=', 's.user_id')
             ->where('m.academic_class_id', $class->id)

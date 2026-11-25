@@ -11,7 +11,7 @@ class SectionTransferController extends Controller
 {
     public function index()
     {
-        $students = DB::table('students as s')
+        $students = DB::connection('tenant')->table('students as s')
             ->leftJoin('users as u', 'u.id', '=', 's.user_id')
             ->join('academic_class_memberships as m', function ($join) {
                 $join->on('m.student_id', '=', 's.id')
@@ -33,7 +33,7 @@ class SectionTransferController extends Controller
             ->orderBy('u.name')
             ->get();
 
-        $classes = DB::table('academic_classes as c')
+        $classes = DB::connection('tenant')->table('academic_classes as c')
             ->join('programs as p', 'p.id', '=', 'c.program_id')
             ->join('academic_terms as t', 't.id', '=', 'c.academic_term_id')
             ->where('c.status', 'active')
@@ -64,14 +64,14 @@ class SectionTransferController extends Controller
         $data = $request->validate([
             'student_ids' => ['required', 'array', 'min:1'],
             'student_ids.*' => ['required', 'integer', 'distinct'],
-            'target_class_id' => ['required', 'integer', 'exists:academic_classes,id'],
+            'target_class_id' => ['required', 'integer', 'exists:tenant.academic_classes,id'],
             'remarks' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $transferred = 0;
 
-        DB::transaction(function () use ($data, &$transferred) {
-            $target = DB::table('academic_classes')
+        DB::connection('tenant')->transaction(function () use ($data, &$transferred) {
+            $target = DB::connection('tenant')->table('academic_classes')
                 ->where('id', $data['target_class_id'])
                 ->where('status', 'active')
                 ->lockForUpdate()
@@ -83,7 +83,7 @@ class SectionTransferController extends Controller
                 ]);
             }
 
-            $activeCount = DB::table('academic_class_memberships')
+            $activeCount = DB::connection('tenant')->table('academic_class_memberships')
                 ->where('academic_class_id', $target->id)
                 ->where('status', 'active')
                 ->count();
@@ -97,7 +97,7 @@ class SectionTransferController extends Controller
             }
 
             foreach ($data['student_ids'] as $studentId) {
-                $student = DB::table('students')
+                $student = DB::connection('tenant')->table('students')
                     ->where('id', $studentId)
                     ->lockForUpdate()
                     ->first();
@@ -108,7 +108,7 @@ class SectionTransferController extends Controller
                     ]);
                 }
 
-                $membership = DB::table('academic_class_memberships as m')
+                $membership = DB::connection('tenant')->table('academic_class_memberships as m')
                     ->join('academic_classes as c', 'c.id', '=', 'm.academic_class_id')
                     ->where('m.student_id', $studentId)
                     ->where('m.status', 'active')
@@ -142,7 +142,7 @@ class SectionTransferController extends Controller
                     ]);
                 }
 
-                DB::table('academic_class_memberships')
+                DB::connection('tenant')->table('academic_class_memberships')
                     ->where('id', $membership->id)
                     ->update([
                         'status' => 'transferred',
@@ -151,7 +151,7 @@ class SectionTransferController extends Controller
                         'updated_at' => now(),
                     ]);
 
-                DB::table('academic_class_memberships')->insert([
+                DB::connection('tenant')->table('academic_class_memberships')->insert([
                     'academic_class_id' => $target->id,
                     'student_id' => $studentId,
                     'joined_on' => now()->toDateString(),

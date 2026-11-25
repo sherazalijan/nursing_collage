@@ -721,6 +721,7 @@ Route::middleware([
 
 // NEXUS: Student section transfers
 \Illuminate\Support\Facades\Route::middleware([
+    \App\Http\Middleware\ResolveTenant::class,
     \App\Http\Middleware\EnsureTenantAuthenticated::class,
     \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
 ])->group(function () {
@@ -738,6 +739,7 @@ Route::middleware([
 
 // NEXUS: Academic class roster management
 \Illuminate\Support\Facades\Route::middleware([
+    \App\Http\Middleware\ResolveTenant::class,
     \App\Http\Middleware\EnsureTenantAuthenticated::class,
     \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
 ])->group(function () {
