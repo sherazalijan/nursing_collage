@@ -2,8 +2,8 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
@@ -90,77 +90,81 @@ return new class extends Migration
         });
 
         // Database-level protection: published results cannot be changed or deleted.
-        DB::unprepared(<<<'SQL'
-            CREATE OR REPLACE FUNCTION nexus_prevent_published_result_mutation()
-            RETURNS TRIGGER AS $$
-            BEGIN
-                IF OLD.status = 'published' THEN
-                    RAISE EXCEPTION 'Published examination results are immutable.';
-                END IF;
+        if (Schema::getConnection()->getDriverName() === 'pgsql') {
+            DB::unprepared(<<<'SQL'
+                CREATE OR REPLACE FUNCTION nexus_prevent_published_result_mutation()
+                RETURNS TRIGGER AS $$
+                BEGIN
+                    IF OLD.status = 'published' THEN
+                        RAISE EXCEPTION 'Published examination results are immutable.';
+                    END IF;
 
-                IF TG_OP = 'DELETE' THEN
-                    RETURN OLD;
-                END IF;
+                    IF TG_OP = 'DELETE' THEN
+                        RETURN OLD;
+                    END IF;
 
-                RETURN NEW;
-            END;
-            $$ LANGUAGE plpgsql;
+                    RETURN NEW;
+                END;
+                $$ LANGUAGE plpgsql;
 
-            CREATE TRIGGER nexus_published_result_immutable
-            BEFORE UPDATE OR DELETE ON course_results
-            FOR EACH ROW
-            EXECUTE FUNCTION nexus_prevent_published_result_mutation();
-        SQL);
+                CREATE TRIGGER nexus_published_result_immutable
+                BEFORE UPDATE OR DELETE ON course_results
+                FOR EACH ROW
+                EXECUTE FUNCTION nexus_prevent_published_result_mutation();
+            SQL);
 
-        // Prevent changing marks after results have been approved or published.
-        DB::unprepared(<<<'SQL'
-            CREATE OR REPLACE FUNCTION nexus_protect_locked_assessment_marks()
-            RETURNS TRIGGER AS $$
-            DECLARE
-                target_component BIGINT;
-                target_student BIGINT;
-            BEGIN
-                IF TG_OP = 'DELETE' THEN
-                    target_component := OLD.assessment_component_id;
-                    target_student := OLD.student_id;
-                ELSE
-                    target_component := NEW.assessment_component_id;
-                    target_student := NEW.student_id;
-                END IF;
+            // Prevent changing marks after results have been approved or published.
+            DB::unprepared(<<<'SQL'
+                CREATE OR REPLACE FUNCTION nexus_protect_locked_assessment_marks()
+                RETURNS TRIGGER AS $$
+                DECLARE
+                    target_component BIGINT;
+                    target_student BIGINT;
+                BEGIN
+                    IF TG_OP = 'DELETE' THEN
+                        target_component := OLD.assessment_component_id;
+                        target_student := OLD.student_id;
+                    ELSE
+                        target_component := NEW.assessment_component_id;
+                        target_student := NEW.student_id;
+                    END IF;
 
-                IF EXISTS (
-                    SELECT 1
-                    FROM assessment_components c
-                    JOIN course_results r
-                      ON r.course_offering_id = c.course_offering_id
-                    WHERE c.id = target_component
-                      AND r.student_id = target_student
-                      AND r.status IN ('approved', 'published')
-                ) THEN
-                    RAISE EXCEPTION 'Marks are locked after result approval.';
-                END IF;
+                    IF EXISTS (
+                        SELECT 1
+                        FROM assessment_components c
+                        JOIN course_results r
+                          ON r.course_offering_id = c.course_offering_id
+                        WHERE c.id = target_component
+                          AND r.student_id = target_student
+                          AND r.status IN ('approved', 'published')
+                    ) THEN
+                        RAISE EXCEPTION 'Marks are locked after result approval.';
+                    END IF;
 
-                IF TG_OP = 'DELETE' THEN
-                    RETURN OLD;
-                END IF;
+                    IF TG_OP = 'DELETE' THEN
+                        RETURN OLD;
+                    END IF;
 
-                RETURN NEW;
-            END;
-            $$ LANGUAGE plpgsql;
+                    RETURN NEW;
+                END;
+                $$ LANGUAGE plpgsql;
 
-            CREATE TRIGGER nexus_assessment_marks_locked
-            BEFORE INSERT OR UPDATE OR DELETE ON assessment_marks
-            FOR EACH ROW
-            EXECUTE FUNCTION nexus_protect_locked_assessment_marks();
-        SQL);
+                CREATE TRIGGER nexus_assessment_marks_locked
+                BEFORE INSERT OR UPDATE OR DELETE ON assessment_marks
+                FOR EACH ROW
+                EXECUTE FUNCTION nexus_protect_locked_assessment_marks();
+            SQL);
+        }
     }
 
     public function down(): void
     {
-        DB::unprepared('DROP TRIGGER IF EXISTS nexus_assessment_marks_locked ON assessment_marks');
-        DB::unprepared('DROP FUNCTION IF EXISTS nexus_protect_locked_assessment_marks()');
-        DB::unprepared('DROP TRIGGER IF EXISTS nexus_published_result_immutable ON course_results');
-        DB::unprepared('DROP FUNCTION IF EXISTS nexus_prevent_published_result_mutation()');
+        if (Schema::getConnection()->getDriverName() === 'pgsql') {
+            DB::unprepared('DROP TRIGGER IF EXISTS nexus_assessment_marks_locked ON assessment_marks');
+            DB::unprepared('DROP FUNCTION IF EXISTS nexus_protect_locked_assessment_marks()');
+            DB::unprepared('DROP TRIGGER IF EXISTS nexus_published_result_immutable ON course_results');
+            DB::unprepared('DROP FUNCTION IF EXISTS nexus_prevent_published_result_mutation()');
+        }
 
         Schema::dropIfExists('course_results');
         Schema::dropIfExists('assessment_marks');

@@ -54,6 +54,14 @@ th,td{padding:12px 10px;border-bottom:1px solid #edf0f4}td{vertical-align:middle
   <div class="field"><label>Capacity</label><input name="capacity" type="number" min="1" placeholder="e.g. 50"></div>
  </div>
  <div class="field"><label>Room label (optional)</label><input name="room_label" placeholder="Classroom 01"></div>
+ <div class="field"><label>Assigned Class Teacher / In-charge (Editable)</label>
+  <select name="class_teacher_user_id">
+   <option value="">-- No Class Teacher Assigned --</option>
+   @foreach($teachers as $teacher)
+    <option value="{{ $teacher->id }}">{{ $teacher->name }} (@ {{ $teacher->username }})</option>
+   @endforeach
+  </select>
+ </div>
  <button class="btn" type="submit">Create Class</button>
  </form>
 </section>
@@ -105,7 +113,7 @@ th,td{padding:12px 10px;border-bottom:1px solid #edf0f4}td{vertical-align:middle
   <form method="POST" action="{{ route('tenant.admin.academics.classes.students.add', $selectedClass->id) }}">
    @csrf
    <h2>Add Student</h2>
-   <div class="field"><label>Student</label><select name="student_id" required><option value="">Choose student</option>@foreach($availableStudents as $student)<option value="{{ $student->id }}">{{ $student->name ?? 'Student #'.$student->id }} — {{ $student->student_number ?? $student->admission_number ?? 'No ID' }}</option>@endforeach</select></div>
+   <div class="field"><label>Student</label><select name="student_id" required><option value="">Choose student</option>@foreach($availableStudents as $student)<option value="{{ $student->id }}">{{ $student->name ?? 'Student #'.$student->id }} — {{ $student->admission_number ?? $student->admission_number ?? 'No ID' }}</option>@endforeach</select></div>
    <div class="field"><label>Remarks (optional)</label><input name="remarks" placeholder="Enrollment note"></div>
    <button class="btn green">Add to Class</button>
   </form>
@@ -118,8 +126,19 @@ th,td{padding:12px 10px;border-bottom:1px solid #edf0f4}td{vertical-align:middle
     <div class="field"><label>Capacity</label><input name="capacity" type="number" min="1" value="{{ $selectedClass->capacity }}"></div>
    </div>
    <div class="field"><label>Room label</label><input name="room_label" value="{{ $selectedClass->room_label }}"></div>
+   <div class="field"><label>Assigned Class Teacher / In-charge (Editable)</label>
+    <select name="class_teacher_user_id">
+     <option value="">-- No Class Teacher Assigned --</option>
+     @foreach($teachers as $teacher)
+      <option value="{{ $teacher->id }}" @selected(($selectedClass->class_teacher_user_id ?? null) == $teacher->id)>{{ $teacher->name }} (@ {{ $teacher->username }})</option>
+     @endforeach
+    </select>
+   </div>
    <div class="field"><label>Status</label><select name="status">@foreach(['active','inactive','completed'] as $status)<option value="{{ $status }}" @selected($selectedClass->status===$status)>{{ ucfirst($status) }}</option>@endforeach</select></div>
-   <button class="btn">Save Class Changes</button>
+   <div style="display:flex;gap:10px;align-items:center">
+    <button class="btn">Save Class Changes</button>
+    <a class="btn green" href="{{ route('tenant.admin.academics.classes.subjects.index', $selectedClass->id) }}">📚 Manage Subjects & Syllabus</a>
+   </div>
   </form>
  </div>
  <div class="muted" style="margin:10px 0">Current students: {{ $roster->count() }}</div>
@@ -129,7 +148,7 @@ th,td{padding:12px 10px;border-bottom:1px solid #edf0f4}td{vertical-align:middle
   @forelse($roster as $i=>$student)
    <tr>
     <td>{{ $i+1 }}</td><td>{{ $student->name ?? 'Student #'.$student->student_id }}</td>
-    <td>{{ $student->student_number ?? $student->admission_number ?? '—' }}</td>
+    <td>{{ $student->admission_number ?? $student->admission_number ?? '—' }}</td>
     <td>{{ $student->email ?? '—' }}</td><td>{{ $student->phone ?? '—' }}</td>
     <td class="no-print"><form method="POST" action="{{ route('tenant.admin.academics.classes.students.remove', [$selectedClass->id,$student->student_id]) }}" onsubmit="return confirm('Remove this student from the active roster? History will be preserved.')">@csrf @method('DELETE')<button class="btn red">Remove</button></form></td>
    </tr>

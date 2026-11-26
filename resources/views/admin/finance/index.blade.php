@@ -1,268 +1,631 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Finance Management | NEXUS</title>
-    <style>
-        *{box-sizing:border-box}
-        body{margin:0;background:#f4f5f7;color:#20242b;font-family:Arial,sans-serif}
-        header{background:#20242b;color:white;padding:20px 5%;display:flex;justify-content:space-between}
-        main{max-width:1250px;margin:30px auto;padding:0 20px}
-        .card{background:white;border:1px solid #e5e7eb;border-radius:12px;padding:22px;margin-bottom:22px}
-        .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
-        label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
-        input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:7px;background:white}
-        button,.btn{display:inline-block;padding:10px 15px;background:#20242b;color:white;border:0;border-radius:7px;cursor:pointer;text-decoration:none}
-        table{width:100%;border-collapse:collapse;font-size:13px}
-        th,td{text-align:left;padding:11px;border-bottom:1px solid #eee;vertical-align:top}
-        .muted{color:#697386;font-size:13px;line-height:1.5}
-        .notice{background:#eef8f0;border:1px solid #b7dfc0;padding:13px;border-radius:8px;margin-bottom:18px}
-        .error{color:#b42318}
-        .scroll{overflow-x:auto}
-        .row{display:flex;gap:8px;align-items:end;margin:10px 0}
-        .row>div{flex:1}
-        .remove{background:#8e2525}
-        .tag{background:#eef0f3;border-radius:15px;padding:4px 8px}
-        nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
-        nav a{padding:8px 12px;border-radius:20px;background:white;border:1px solid #ddd;color:#20242b;text-decoration:none;font-size:13px}
-        @media(max-width:750px){.grid{grid-template-columns:1fr}.row{align-items:stretch;flex-direction:column}}
-    </style>
-</head>
-<body>
-<header>
-    <strong>NEXUS — Finance Management</strong>
-    <a href="{{ route('tenant.dashboard') }}" style="color:white">Dashboard</a>
-</header>
-<main>
-    <h1>Finance and Fee Management</h1>
-    <p class="muted">Manage fee structures, installments, scholarships, challans and student payments.</p>
+@extends('layouts.tenant')
 
-    @if(session('status'))<div class="notice">{{ session('status') }}</div>@endif
-    @if($errors->any())
-        <div class="notice error">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>
-    @endif
+@section('title', 'Finance & Fee Management | NEXUS')
 
-    <nav>
-        <a href="#heads">Fee categories</a>
-        <a href="#structures">Fee structures</a>
-        <a href="#assign">Assign student fees</a>
-        <a href="#invoices">Invoices and payments</a>
-    </nav>
+@section('crumb')
+    <span>Finance</span>
+    <span>›</span>
+    <strong>Fee Structures, Challans & Collections</strong>
+@endsection
 
-    <section class="card" id="heads">
-        <h2>1. Fee categories</h2>
-        <form method="POST" action="{{ route('tenant.finance.heads.store') }}">
-            @csrf
-            <div class="grid">
-                <div><label>Code</label><input name="code" placeholder="TUITION" required></div>
-                <div><label>Fee name</label><input name="name" placeholder="Tuition Fee" required></div>
-                <div><label>Mandatory?</label><select name="is_mandatory"><option value="1">Yes</option><option value="0">No</option></select></div>
-            </div>
-            <p><label>Description</label><input name="description"></p>
-            <button>Create fee category</button>
-        </form>
-        <div class="scroll"><table>
-            <tr><th>Code</th><th>Fee category</th><th>Mandatory</th></tr>
-            @foreach($heads as $head)
-                <tr><td>{{ $head->code }}</td><td>{{ $head->name }}</td><td>{{ $head->is_mandatory ? 'Yes' : 'No' }}</td></tr>
-            @endforeach
-        </table></div>
-    </section>
+@push('styles')
+<style>
+    .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 16px;
+        margin-bottom: 22px;
+    }
+    .kpi-card {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 16px 18px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+    }
+    .kpi-title {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        color: var(--muted);
+        letter-spacing: 0.5px;
+    }
+    .kpi-value {
+        font-size: 22px;
+        font-weight: 800;
+        color: var(--ink);
+        margin-top: 6px;
+    }
+    .kpi-sub {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 4px;
+    }
+    .finance-nav {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+    }
+    .finance-nav a {
+        background: #fff;
+        border: 1px solid var(--line);
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--ink);
+        transition: 0.15s;
+    }
+    .finance-nav a:hover {
+        background: var(--blue-soft);
+        border-color: var(--blue);
+        color: var(--blue);
+    }
+    .grid-form {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+        margin-bottom: 14px;
+    }
+    .form-group label {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink);
+        margin-bottom: 5px;
+    }
+    .form-group input, .form-group select {
+        width: 100%;
+        padding: 9px 12px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        font-size: 13px;
+        background: #fff;
+        outline: none;
+    }
+    .form-group input:focus, .form-group select:focus {
+        border-color: var(--blue);
+    }
+    .action-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+    }
+    .badge {
+        display: inline-block;
+        padding: 3px 8px;
+        border-radius: 12px;
+        font-size: 11px;
+        font-weight: 700;
+    }
+    .badge-paid { background: #dcfce7; color: #15803d; }
+    .badge-unpaid { background: #fee2e2; color: #b91c1c; }
+    .badge-partial { background: #fef3c7; color: #b45309; }
+    .badge-overdue { background: #fef2f2; color: #ef4444; border: 1px solid #fecaca; }
+    .table-sub {
+        font-size: 11px;
+        color: var(--muted);
+        margin-top: 2px;
+    }
+    .inline-action-box {
+        background: #f8fafc;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 8px;
+        margin-top: 6px;
+    }
+</style>
+@endpush
 
-    <section class="card" id="structures">
-        <h2>2. Create fee structure</h2>
-        <form method="POST" action="{{ route('tenant.finance.structures.store') }}">
-            @csrf
-            <div class="grid">
-                <div><label>Structure code</label><input name="code" placeholder="BSN-2026-FEE" required></div>
-                <div><label>Structure name</label><input name="name" placeholder="BS Nursing 2026 Fee Schedule" required></div>
-                <div><label>Program</label><select name="program_id"><option value="">All programs</option>
-                    @foreach(\App\Models\Program::orderBy('name')->get() as $program)
-                        <option value="{{ $program->id }}">{{ $program->name }}</option>
-                    @endforeach
-                </select></div>
-                <div><label>Cohort</label><select name="cohort_id"><option value="">All cohorts</option>
-                    @foreach(\App\Models\Cohort::orderBy('name')->get() as $cohort)
-                        <option value="{{ $cohort->id }}">{{ $cohort->name }}</option>
-                    @endforeach
-                </select></div>
-                <div><label>Academic session</label><select name="academic_session_id"><option value="">Not specified</option>
-                    @foreach($sessions as $session)
-                        <option value="{{ $session->id }}">{{ $session->name }}</option>
-                    @endforeach
-                </select></div>
-                <div><label>Effective from</label><input type="date" name="effective_from"></div>
-                <div><label>Effective until</label><input type="date" name="effective_until"></div>
-            </div>
+@section('content')
+<div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
+    <div>
+        <h1 style="font-size:22px; font-weight:800; color:var(--ink); margin:0 0 4px 0;">Finance & Fee Management</h1>
+        <p style="color:var(--muted); font-size:13px; margin:0;">
+            Institutional billing, fee structure templates, bank challan generation, fee concessions, and payment accounting.
+        </p>
+    </div>
+    <div style="display:flex; gap:8px;">
+        <a href="{{ route('tenant.finance.reports.export', request()->only(['search','cohort_id','academic_session_id','from','to'])) }}" class="btn gray sm">
+            📥 Download Ledger CSV
+        </a>
+    </div>
+</div>
 
-            <h3>Fee items</h3>
-            <div id="feeItems">
-                <div class="row fee-item">
-                    <div><label>Fee category</label><select name="items[0][fee_head_id]" required>
-                        <option value="">Select category</option>
-                        @foreach($heads as $head)
-                            <option value="{{ $head->id }}">{{ $head->name }}</option>
+@if(session('status'))
+    <div class="notice">{{ session('status') }}</div>
+@endif
+@if($errors->any())
+    <div class="notice err">
+        @foreach($errors->all() as $error)
+            <div>{{ $error }}</div>
+        @endforeach
+    </div>
+@endif
+
+<!-- Quick Anchor Navigation -->
+<div class="finance-nav">
+    <a href="#overview">📊 Summary KPIs</a>
+    <a href="#invoices">🧾 Challans & Payments</a>
+    <a href="#assign">🎓 Assign Student Fees</a>
+    <a href="#structures">📑 Fee Structures</a>
+    <a href="#heads">🏷️ Fee Categories</a>
+    <a href="#analytics">📈 Collections Analytics</a>
+</div>
+
+<!-- KPI Summary Cards -->
+<div class="kpi-grid" id="overview">
+    <div class="kpi-card" style="border-left:4px solid var(--blue);">
+        <div class="kpi-title">Total Billed</div>
+        <div class="kpi-value">PKR {{ number_format($financeAnalytics['billed'], 2) }}</div>
+        <div class="kpi-sub">{{ $financeAnalytics['invoice_count'] }} total invoices issued</div>
+    </div>
+    <div class="kpi-card" style="border-left:4px solid var(--green);">
+        <div class="kpi-title">Total Collected</div>
+        <div class="kpi-value" style="color:var(--green);">PKR {{ number_format($financeAnalytics['collected'], 2) }}</div>
+        <div class="kpi-sub">{{ $financeAnalytics['fully_paid'] }} fully paid, {{ $financeAnalytics['partial'] }} partial</div>
+    </div>
+    <div class="kpi-card" style="border-left:4px solid {{ $financeAnalytics['outstanding'] > 0 ? 'var(--red)' : 'var(--green)' }};">
+        <div class="kpi-title">Outstanding Balance</div>
+        <div class="kpi-value" style="color:{{ $financeAnalytics['outstanding'] > 0 ? 'var(--red)' : 'var(--green)' }};">
+            PKR {{ number_format($financeAnalytics['outstanding'], 2) }}
+        </div>
+        <div class="kpi-sub">{{ $financeAnalytics['unpaid'] }} unpaid, {{ $financeAnalytics['overdue'] }} overdue</div>
+    </div>
+    <div class="kpi-card" style="border-left:4px solid var(--purple);">
+        <div class="kpi-title">Concessions / Scholarships</div>
+        <div class="kpi-value">{{ $financeAnalytics['discounted'] }}</div>
+        <div class="kpi-sub">{{ $financeAnalytics['scholarship'] }} merit scholarships, {{ $financeAnalytics['half_fee'] }} 50% waivers</div>
+    </div>
+</div>
+
+<!-- SECTION 4: Invoices, Challans & Payments Ledger -->
+<section class="card" id="invoices">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+        <div>
+            <h2 style="font-size:16px; font-weight:700; margin:0; color:var(--ink);">Student Challans, Invoices & Collections</h2>
+            <div style="font-size:12px; color:var(--muted);">Filter by student, roll number, cohort, or billing session</div>
+        </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <form method="GET" action="{{ route('tenant.finance.index') }}" class="grid-form" style="background:#f8fafc; padding:14px; border-radius:8px; border:1px solid var(--line); margin-bottom:18px;">
+        <div class="form-group">
+            <label>Student Name or Roll Number</label>
+            <input name="search" value="{{ $financeFilters['search'] ?? '' }}" placeholder="Search name or roll no...">
+        </div>
+        <div class="form-group">
+            <label>Cohort / Class</label>
+            <select name="cohort_id">
+                <option value="">All cohorts</option>
+                @foreach($cohorts as $cohort)
+                    <option value="{{ $cohort->id }}" @selected(($financeFilters['cohort_id'] ?? '') == $cohort->id)>{{ $cohort->name }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="form-group">
+            <label>Academic Session</label>
+            <select name="academic_session_id">
+                <option value="">All sessions</option>
+                @foreach($sessions as $session)
+                    <option value="{{ $session->id }}" @selected(($financeFilters['academic_session_id'] ?? '') == $session->id)>{{ $session->name }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="form-group">
+            <label>From Date</label>
+            <input type="date" name="from" value="{{ request('from') }}">
+        </div>
+        <div class="form-group">
+            <label>To Date</label>
+            <input type="date" name="to" value="{{ request('to') }}">
+        </div>
+        <div style="display:flex; gap:8px; align-items:flex-end;">
+            <button type="submit" class="btn sm" style="height:38px;">Apply Filters</button>
+            <a href="{{ route('tenant.finance.index') }}" class="btn gray sm" style="height:38px; display:inline-flex; align-items:center;">Clear</a>
+        </div>
+    </form>
+
+    <!-- Invoices Table -->
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Challan / Invoice #</th>
+                    <th>Student Details</th>
+                    <th>Issue / Due Date</th>
+                    <th>Billed (PKR)</th>
+                    <th>Paid (PKR)</th>
+                    <th>Balance</th>
+                    <th>Status</th>
+                    <th>Official Challan</th>
+                    <th>Record Payment / Fine / Refund</th>
+                </tr>
+            </thead>
+            <tbody>
+                @forelse($invoices as $invoice)
+                <tr>
+                    <td style="font-weight:700;">
+                        {{ $invoice->invoice_number }}
+                        @if($invoice->installment)
+                            <div class="table-sub">{{ $invoice->installment->label }}</div>
+                        @endif
+                    </td>
+                    <td>
+                        <strong style="color:var(--ink);">{{ $invoice->student->user->name }}</strong>
+                        <div class="table-sub">Roll: {{ $invoice->student->user->username }} &bull; {{ $invoice->student->cohort->name ?? 'Cohort' }}</div>
+                    </td>
+                    <td>
+                        {{ $invoice->issue_date->format('d M Y') }}
+                        <div class="table-sub" style="color:{{ $invoice->due_date->lt(today()) && $invoice->balance > 0 ? 'var(--red)' : 'var(--muted)' }}; font-weight:{{ $invoice->due_date->lt(today()) && $invoice->balance > 0 ? '700' : 'normal' }};">
+                            Due: {{ $invoice->due_date->format('d M Y') }}
+                        </div>
+                    </td>
+                    <td>
+                        PKR {{ number_format((float)$invoice->total_amount, 2) }}
+                        @if((float)$invoice->discount_amount > 0)
+                            <div class="table-sub" style="color:var(--green);">-PKR {{ number_format((float)$invoice->discount_amount, 2) }} (Waiver)</div>
+                        @endif
+                        @if((float)$invoice->fine_amount > 0)
+                            <div class="table-sub" style="color:var(--red);">+PKR {{ number_format((float)$invoice->fine_amount, 2) }} (Fine)</div>
+                        @endif
+                    </td>
+                    <td style="color:var(--green); font-weight:600;">
+                        PKR {{ number_format($invoice->paid_amount, 2) }}
+                    </td>
+                    <td style="font-weight:700; color:{{ $invoice->balance > 0 ? 'var(--red)' : 'var(--green)' }};">
+                        PKR {{ number_format($invoice->balance, 2) }}
+                    </td>
+                    <td>
+                        @if($invoice->status === 'paid')
+                            <span class="badge badge-paid">PAID</span>
+                        @elseif($invoice->status === 'partial')
+                            <span class="badge badge-partial">PARTIAL</span>
+                        @else
+                            <span class="badge badge-unpaid">UNPAID</span>
+                        @endif
+
+                        @if($invoice->due_date->lt(today()) && $invoice->balance > 0)
+                            <div style="margin-top:3px;"><span class="badge badge-overdue">OVERDUE</span></div>
+                        @endif
+                    </td>
+                    <td>
+                        <div style="display:flex; flex-direction:column; gap:4px;">
+                            <a href="{{ route('tenant.finance.invoices.challan', $invoice) }}" target="_blank" class="btn sm" style="background:#0f172a; padding:4px 8px; font-size:11px; text-align:center;">
+                                🖨️ View Challan
+                            </a>
+                            <a href="{{ route('tenant.finance.invoices.challan', ['invoice' => $invoice, 'pdf' => 1]) }}" class="btn sm gray" style="padding:4px 8px; font-size:11px; text-align:center;">
+                                📥 PDF Download
+                            </a>
+                        </div>
+                    </td>
+                    <td style="min-width:240px;">
+                        @if($invoice->balance > 0)
+                            <!-- Record Payment Form -->
+                            <details style="margin-bottom:6px;">
+                                <summary style="font-size:11.5px; font-weight:700; color:var(--blue); cursor:pointer;">+ Record Payment</summary>
+                                <form method="POST" action="{{ route('tenant.finance.payments.store', $invoice) }}" class="inline-action-box">
+                                    @csrf
+                                    <div style="margin-bottom:6px;">
+                                        <input type="number" name="amount" min="0.01" max="{{ $invoice->balance }}" step="0.01" value="{{ $invoice->balance }}" placeholder="Amount (PKR)" required style="width:100%; padding:6px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px;">
+                                    </div>
+                                    <div style="display:flex; gap:4px; margin-bottom:6px;">
+                                        <select name="payment_method" required style="flex:1; padding:6px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                            <option value="bank_transfer">Bank transfer</option>
+                                            <option value="cash">Cash counter</option>
+                                            <option value="cheque">Cheque / Pay order</option>
+                                            <option value="online">Online deposit</option>
+                                            <option value="other">Other</option>
+                                        </select>
+                                        <input name="reference" placeholder="Ref / Slip #" style="flex:1; padding:6px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                    </div>
+                                    <button type="submit" class="btn green sm" style="width:100%; padding:5px; font-size:11px;">Save Receipt</button>
+                                </form>
+                            </details>
+
+                            <!-- Add Late Fine Form -->
+                            <details style="margin-bottom:6px;">
+                                <summary style="font-size:11.5px; font-weight:700; color:var(--orange); cursor:pointer;">+ Add Fine / Late Surcharge</summary>
+                                <form method="POST" action="{{ route('tenant.finance.fines.store', $invoice) }}" class="inline-action-box">
+                                    @csrf
+                                    <div style="display:flex; gap:4px; margin-bottom:6px;">
+                                        <input type="number" name="amount" min="1" step="0.01" placeholder="Fine PKR" required style="width:80px; padding:6px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                        <input name="description" placeholder="Reason (e.g. Late fee)" required style="flex:1; padding:6px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                    </div>
+                                    <button type="submit" class="btn sm" style="background:var(--orange); width:100%; padding:5px; font-size:11px;">Apply Fine</button>
+                                </form>
+                            </details>
+                        @endif
+
+                        <!-- Payment Receipts -->
+                        @foreach($invoice->payments as $payment)
+                            <div style="background:#f1f5f9; padding:4px 8px; border-radius:4px; font-size:10.5px; margin-bottom:4px;">
+                                <strong>{{ $payment->receipt_number }}</strong> &bull; PKR {{ number_format((float)$payment->amount, 2) }}
+                                <div class="table-sub">{{ ucfirst(str_replace('_', ' ', $payment->payment_method)) }} &bull; {{ $payment->received_at?->format('d M Y') }}</div>
+
+                                @php
+                                    $refundReserved = $payment->refunds->whereIn('status', ['pending', 'approved'])->sum('amount');
+                                    $refundAvailable = max(0, round((float)$payment->amount - (float)$refundReserved, 2));
+                                @endphp
+
+                                @if($refundAvailable > 0)
+                                    <details style="margin-top:3px;">
+                                        <summary style="color:#b91c1c; font-size:10px; cursor:pointer;">Request Refund</summary>
+                                        <form method="POST" action="{{ route('tenant.finance.refunds.store', $payment) }}" style="margin-top:4px;">
+                                            @csrf
+                                            <input type="number" name="amount" min="0.01" max="{{ $refundAvailable }}" step="0.01" placeholder="Amount (Max {{ $refundAvailable }})" required style="width:100%; padding:4px; font-size:10px; border:1px solid #cbd5e1; border-radius:3px; margin-bottom:3px;">
+                                            <input name="reason" placeholder="Refund reason" required style="width:100%; padding:4px; font-size:10px; border:1px solid #cbd5e1; border-radius:3px; margin-bottom:3px;">
+                                            <button type="submit" class="btn red sm" style="width:100%; padding:3px; font-size:10px;">Submit Refund</button>
+                                        </form>
+                                    </details>
+                                @endif
+
+                                @foreach($payment->refunds as $refund)
+                                    <div style="margin-top:2px; font-size:9.5px; color:#b91c1c;">
+                                        Refund #{{ $refund->id }}: PKR {{ number_format((float)$refund->amount, 2) }} ({{ ucfirst($refund->status) }})
+                                        @if($refund->status === 'pending' && auth('tenant')->user()->hasRole('college_admin'))
+                                            <form method="POST" action="{{ route('tenant.finance.refunds.decision', $refund) }}" style="display:inline-flex; gap:3px; margin-top:2px;">
+                                                @csrf
+                                                <button type="submit" name="decision" value="approved" class="btn green sm" style="padding:1px 5px; font-size:9px;">Approve</button>
+                                                <button type="submit" name="decision" value="rejected" class="btn red sm" style="padding:1px 5px; font-size:9px;">Reject</button>
+                                            </form>
+                                        @endif
+                                    </div>
+                                @endforeach
+                            </div>
                         @endforeach
-                    </select></div>
-                    <div><label>Amount (PKR)</label><input type="number" name="items[0][amount]" min="0.01" step="0.01" required></div>
-                </div>
-            </div>
-            <button type="button" onclick="addFeeItem()">Add fee item</button>
+                    </td>
+                </tr>
+                @empty
+                <tr>
+                    <td colspan="9" style="text-align:center; padding:30px; color:var(--muted);">No invoices or challans matching filter criteria.</td>
+                </tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+    <div style="margin-top:14px;">{{ $invoices->links() }}</div>
+</section>
 
-            <h3>Installment schedule</h3>
-            <p class="muted">All installment percentages must total 100%. Example: 40%, 30%, 30%.</p>
-            <div id="installments">
-                <div class="row installment">
-                    <div><label>Installment name</label><input name="installments[0][label]" value="First Installment" required></div>
-                    <div><label>Due date</label><input type="date" name="installments[0][due_date]"></div>
-                    <div><label>Percentage</label><input type="number" name="installments[0][percentage]" min="0.01" max="100" step="0.01" value="100" required></div>
-                </div>
-            </div>
-            <button type="button" onclick="addInstallment()">Add installment</button>
-            <p><button type="submit">Save fee structure</button></p>
-        </form>
-    </section>
+<!-- SECTION 3: Assign Fee Structure to Student -->
+<section class="card" id="assign">
+    <div style="border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px;">
+        <h2 style="font-size:16px; font-weight:700; margin:0; color:var(--ink);">Assign Fee Structure & Generate Challans</h2>
+        <div style="font-size:12px; color:var(--muted);">Select a student and an approved fee structure. Challans are generated automatically for each installment, and active scholarships are computed.</div>
+    </div>
 
-    <section class="card" id="assign">
-        <h2>3. Assign fee structure to a student</h2>
-        <form method="POST" action="{{ route('tenant.finance.assignments.store') }}">
-            @csrf
-            <div class="grid">
-                <div><label>Student</label><select name="student_id" required>
-                    <option value="">Select student</option>
-                    @foreach($students as $student)
-                        <option value="{{ $student->id }}">{{ $student->user->name }} — {{ $student->user->username }}</option>
+    <form method="POST" action="{{ route('tenant.finance.assignments.store') }}">
+        @csrf
+        <div class="grid-form">
+            <div class="form-group">
+                <label>Select Student <span style="color:var(--red);">*</span></label>
+                <select name="student_id" required>
+                    <option value="">-- Choose student --</option>
+                    @foreach($students as $st)
+                        <option value="{{ $st->id }}">{{ $st->user->name }} ({{ $st->user->username }}) - {{ $st->program->name ?? 'Program' }}</option>
                     @endforeach
-                </select></div>
-                <div><label>Fee structure</label><select name="fee_structure_id" required>
-                    <option value="">Select fee structure</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Select Fee Structure <span style="color:var(--red);">*</span></label>
+                <select name="fee_structure_id" required>
+                    <option value="">-- Choose fee structure --</option>
                     @foreach($structures as $structure)
                         @if($structure->status === 'active')
                             <option value="{{ $structure->id }}">{{ $structure->name }} ({{ $structure->code }})</option>
                         @endif
                     @endforeach
-                </select></div>
-                <div><label>Academic session</label><select name="academic_session_id">
-                    <option value="">Use structure session</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Academic Session</label>
+                <select name="academic_session_id">
+                    <option value="">Use structure's default session</option>
                     @foreach($sessions as $session)
                         <option value="{{ $session->id }}">{{ $session->name }}</option>
                     @endforeach
-                </select></div>
+                </select>
             </div>
-            <p class="muted">Invoices are generated automatically for each installment. Active approved scholarships are applied during generation.</p>
-            <button type="submit">Assign fees and generate invoices</button>
-        </form>
+        </div>
+        <button type="submit" class="btn">Assign Fee & Generate Installment Invoices</button>
+    </form>
+</section>
 
-        <h3>Existing fee structures</h3>
-        @foreach($structures as $structure)
-            <p>
-                <strong>{{ $structure->name }}</strong> —
-                {{ $structure->items->count() }} fee items,
-                {{ $structure->installments->count() }} installments
-                @foreach($structure->installments as $installment)
-                    <span class="tag">{{ $installment->label }}: {{ $installment->percentage }}%</span>
-                @endforeach
-            </p>
-        @endforeach
-    </section>
+<!-- SECTION 2: Create Fee Structure -->
+<section class="card" id="structures">
+    <div style="border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px;">
+        <h2 style="font-size:16px; font-weight:700; margin:0; color:var(--ink);">Fee Structure Builder & Installments</h2>
+        <div style="font-size:12px; color:var(--muted);">Define comprehensive fee packages with itemized heads and installment percentage schedules (must sum to 100%).</div>
+    </div>
 
-    <section class="card" id="invoices">
-        <h2>4. Student invoices, challans and payments</h2>
-        <div class="scroll"><table>
+    <form method="POST" action="{{ route('tenant.finance.structures.store') }}">
+        @csrf
+        <div class="grid-form">
+            <div class="form-group">
+                <label>Structure Code <span style="color:var(--red);">*</span></label>
+                <input name="code" placeholder="e.g. BSN-GEN-2025" required>
+            </div>
+            <div class="form-group">
+                <label>Structure Name <span style="color:var(--red);">*</span></label>
+                <input name="name" placeholder="e.g. BS Nursing Semester 1 Package" required>
+            </div>
+            <div class="form-group">
+                <label>Target Program</label>
+                <select name="program_id">
+                    <option value="">All programs</option>
+                    @foreach(\App\Models\Program::orderBy('name')->get() as $p)
+                        <option value="{{ $p->id }}">{{ $p->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Target Cohort</label>
+                <select name="cohort_id">
+                    <option value="">All cohorts</option>
+                    @foreach($cohorts as $c)
+                        <option value="{{ $c->id }}">{{ $c->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Academic Session</label>
+                <select name="academic_session_id">
+                    <option value="">Not restricted</option>
+                    @foreach($sessions as $session)
+                        <option value="{{ $session->id }}">{{ $session->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Effective From</label>
+                <input type="date" name="effective_from">
+            </div>
+        </div>
+
+        <h3 style="font-size:14px; font-weight:700; color:var(--ink); margin:16px 0 8px 0;">Itemized Fee Components</h3>
+        <div id="feeItems" style="margin-bottom:12px;">
+            <div class="action-row fee-item" style="margin-bottom:8px;">
+                <select name="items[0][fee_head_id]" required style="flex:2; padding:8px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px;">
+                    <option value="">-- Select fee category --</option>
+                    @foreach($heads as $head)
+                        <option value="{{ $head->id }}">{{ $head->name }} ({{ $head->code }})</option>
+                    @endforeach
+                </select>
+                <input type="number" name="items[0][amount]" min="0.01" step="0.01" placeholder="Amount (PKR)" required style="flex:1; padding:8px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px;">
+            </div>
+        </div>
+        <button type="button" onclick="addFeeItem()" class="btn sm gray" style="margin-bottom:16px;">+ Add Another Fee Component</button>
+
+        <h3 style="font-size:14px; font-weight:700; color:var(--ink); margin:16px 0 4px 0;">Installment Schedule</h3>
+        <p style="font-size:12px; color:var(--muted); margin:0 0 10px 0;">Installment percentages must sum to exactly 100%. Example: 50% & 50%, or 40%, 30%, 30%.</p>
+        <div id="installments" style="margin-bottom:12px;">
+            <div class="action-row installment" style="margin-bottom:8px;">
+                <input name="installments[0][label]" value="First Installment" placeholder="Installment Title" required style="flex:2; padding:8px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px;">
+                <input type="date" name="installments[0][due_date]" style="flex:1; padding:8px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px;">
+                <input type="number" name="installments[0][percentage]" min="0.01" max="100" step="0.01" value="100" placeholder="%" required style="flex:1; padding:8px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px;">
+            </div>
+        </div>
+        <button type="button" onclick="addInstallment()" class="btn sm gray" style="margin-bottom:16px;">+ Add Installment Split</button>
+
+        <div>
+            <button type="submit" class="btn">Save Fee Structure</button>
+        </div>
+    </form>
+
+    <div style="margin-top:24px; border-top:1px solid var(--line); padding-top:16px;">
+        <h3 style="font-size:14px; font-weight:700; color:var(--ink); margin-bottom:10px;">Active Fee Structures</h3>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Code</th>
+                        <th>Structure Name</th>
+                        <th>Program / Cohort</th>
+                        <th>Fee Components</th>
+                        <th>Installment Plan</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($structures as $structure)
+                    <tr>
+                        <td style="font-weight:700;">{{ $structure->code }}</td>
+                        <td>{{ $structure->name }}</td>
+                        <td>{{ $structure->program->name ?? 'All Programs' }} &bull; {{ $structure->cohort->name ?? 'All Cohorts' }}</td>
+                        <td>
+                            @php $tot = $structure->items->sum('amount'); @endphp
+                            <strong>PKR {{ number_format($tot, 2) }}</strong>
+                            <div class="table-sub">
+                                @foreach($structure->items as $it)
+                                    {{ $it->feeHead->name ?? 'Item' }}: {{ number_format($it->amount, 0) }}@if(!$loop->last), @endif
+                                @endforeach
+                            </div>
+                        </td>
+                        <td>
+                            @foreach($structure->installments as $ins)
+                                <span class="badge" style="background:#e0f2fe; color:#0369a1;">{{ $ins->label }}: {{ $ins->percentage }}%</span>
+                            @endforeach
+                        </td>
+                        <td><span class="badge badge-paid">{{ ucfirst($structure->status) }}</span></td>
+                    </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<!-- SECTION 1: Fee Heads / Categories -->
+<section class="card" id="heads">
+    <div style="border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px;">
+        <h2 style="font-size:16px; font-weight:700; margin:0; color:var(--ink);">Fee Categories (Fee Heads)</h2>
+        <div style="font-size:12px; color:var(--muted);">Maintain standard chart of fee heads (Tuition, Admission, Clinical Training, Lab, Library, Examination).</div>
+    </div>
+
+    <form method="POST" action="{{ route('tenant.finance.heads.store') }}" style="margin-bottom:20px;">
+        @csrf
+        <div class="grid-form">
+            <div class="form-group">
+                <label>Category Code <span style="color:var(--red);">*</span></label>
+                <input name="code" placeholder="e.g. CLINICAL_FEE" required>
+            </div>
+            <div class="form-group">
+                <label>Category Name <span style="color:var(--red);">*</span></label>
+                <input name="name" placeholder="e.g. Hospital Clinical Training Fee" required>
+            </div>
+            <div class="form-group">
+                <label>Mandatory?</label>
+                <select name="is_mandatory">
+                    <option value="1">Yes (Mandatory for all students)</option>
+                    <option value="0">No (Optional / Ancillary)</option>
+                </select>
+            </div>
+            <div class="form-group" style="grid-column: span 2;">
+                <label>Description</label>
+                <input name="description" placeholder="Brief note explaining the fee head purpose...">
+            </div>
+        </div>
+        <button type="submit" class="btn sm">Create Fee Category</button>
+    </form>
+
+    <div class="table-wrap">
+        <table>
             <thead>
-                <tr><th>Invoice</th><th>Student</th><th>Due date</th><th>Total</th><th>Paid</th><th>Balance</th><th>Status</th><th>Payment</th></tr>
+                <tr>
+                    <th>Code</th>
+                    <th>Category Name</th>
+                    <th>Mandatory</th>
+                    <th>Description</th>
+                </tr>
             </thead>
             <tbody>
-            @forelse($invoices as $invoice)
+                @foreach($heads as $head)
                 <tr>
-                    <td>{{ $invoice->invoice_number }}</td>
-                    <td>{{ $invoice->student->user->name }}<br>{{ $invoice->student->user->username }}</td>
-                    <td>{{ $invoice->due_date->format('d M Y') }}</td>
-                    <td>PKR {{ number_format((float)$invoice->total_amount, 2) }}</td>
-                    <td>PKR {{ number_format($invoice->paid_amount, 2) }}</td>
-                    <td>PKR {{ number_format($invoice->balance, 2) }}</td>
-                    <td>{{ ucfirst($invoice->status) }}</td>
+                    <td style="font-weight:700;">{{ $head->code }}</td>
+                    <td>{{ $head->name }}</td>
                     <td>
-                        @if($invoice->balance > 0)
-                            <form method="POST" action="{{ route('tenant.finance.payments.store', $invoice) }}">
-                                @csrf
-                                <input type="number" name="amount" min="0.01" max="{{ $invoice->balance }}" step="0.01" placeholder="Amount" required>
-                                <select name="payment_method" required>
-                                    <option value="cash">Cash</option>
-                                    <option value="bank_transfer">Bank transfer</option>
-                                    <option value="cheque">Cheque</option>
-                                    <option value="online">Online</option>
-                                    <option value="other">Other</option>
-                                </select>
-                                <input name="reference" placeholder="Reference (optional)">
-                                <button type="submit">Record payment</button>
-                            </form>
-                            <form method="POST" action="{{ route('tenant.finance.fines.store', $invoice) }}">
-                                @csrf
-                                <input type="number" name="amount" min="0.01" step="0.01" placeholder="Fine amount" required>
-                                <input name="description" placeholder="Fine reason" required>
-                                <button type="submit">Add fine</button>
-                            </form>
+                        @if($head->is_mandatory)
+                            <span class="badge badge-paid">Yes</span>
                         @else
-                            Fully paid
+                            <span class="badge" style="background:#f1f5f9; color:#475569;">No</span>
                         @endif
-                        @foreach($invoice->payments as $payment)
-                            <div class="tag">
-                                {{ $payment->receipt_number }} — PKR {{ number_format((float)$payment->amount, 2) }}
-                            </div>
-
-                            @php
-                                $refundReserved = $payment->refunds
-                                    ->whereIn('status', ['pending', 'approved'])
-                                    ->sum('amount');
-                                $refundAvailable = max(
-                                    0,
-                                    round((float)$payment->amount - (float)$refundReserved, 2)
-                                );
-                            @endphp
-
-                            @if($refundAvailable > 0)
-                                <form method="POST" action="{{ route('tenant.finance.refunds.store', $payment) }}">
-                                    @csrf
-                                    <input type="number" name="amount" min="0.01"
-                                           max="{{ $refundAvailable }}" step="0.01"
-                                           placeholder="Refund amount (PKR)" required>
-                                    <input name="reason" maxlength="1000"
-                                           placeholder="Refund reason" required>
-                                    <button type="submit">Request refund</button>
-                                </form>
-                            @endif
-
-                            @foreach($payment->refunds as $refund)
-                                <div class="tag">
-                                    Refund #{{ $refund->id }}:
-                                    PKR {{ number_format((float)$refund->amount, 2) }}
-                                    — {{ ucfirst($refund->status) }}
-                                </div>
-
-                                @if($refund->status === 'pending' && auth('tenant')->user()->hasRole('college_admin'))
-                                    <form method="POST" action="{{ route('tenant.finance.refunds.decision', $refund) }}">
-                                        @csrf
-                                        <button type="submit" name="decision" value="approved">Approve refund</button>
-                                        <button type="submit" name="decision" value="rejected">Reject refund</button>
-                                    </form>
-                                @endif
-                            @endforeach
-                        @endforeach
                     </td>
+                    <td style="color:var(--muted);">{{ $head->description ?? '—' }}</td>
                 </tr>
-            @empty
-                <tr><td colspan="8">No invoices generated yet.</td></tr>
-            @endforelse
+                @endforeach
             </tbody>
-        </table></div>
-        <div>{{ $invoices->links() }}</div>
-    </section>
+        </table>
+    </div>
+</section>
 
+<!-- SECTION 5: Analytics and Reports Partial -->
 @include('admin.finance.analytics')
-</main>
 
+@endsection
+
+@push('scripts')
 <script>
 let feeIndex = 1;
 let installmentIndex = 1;
@@ -270,16 +633,18 @@ let installmentIndex = 1;
 function addFeeItem() {
     const container = document.getElementById('feeItems');
     const row = document.createElement('div');
-    row.className = 'row fee-item';
+    row.className = 'action-row fee-item';
+    row.style.marginBottom = '8px';
     row.innerHTML = `
-        <div><label>Fee category</label><select name="items[${feeIndex}][fee_head_id]" required>
-            <option value="">Select category</option>
+        <select name="items[${feeIndex}][fee_head_id]" required style="flex:2; padding:8px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px;">
+            <option value="">-- Select fee category --</option>
             @foreach($heads as $head)
-                <option value="{{ $head->id }}">{{ $head->name }}</option>
+                <option value="{{ $head->id }}">{{ $head->name }} ({{ $head->code }})</option>
             @endforeach
-        </select></div>
-        <div><label>Amount (PKR)</label><input type="number" name="items[${feeIndex}][amount]" min="0.01" step="0.01" required></div>
-        <button type="button" class="remove" onclick="this.parentElement.remove()">Remove</button>`;
+        </select>
+        <input type="number" name="items[${feeIndex}][amount]" min="0.01" step="0.01" placeholder="Amount (PKR)" required style="flex:1; padding:8px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px;">
+        <button type="button" class="btn red sm" onclick="this.parentElement.remove()" style="padding:6px 10px;">✕</button>
+    `;
     container.appendChild(row);
     feeIndex++;
 }
@@ -287,15 +652,16 @@ function addFeeItem() {
 function addInstallment() {
     const container = document.getElementById('installments');
     const row = document.createElement('div');
-    row.className = 'row installment';
+    row.className = 'action-row installment';
+    row.style.marginBottom = '8px';
     row.innerHTML = `
-        <div><label>Installment name</label><input name="installments[${installmentIndex}][label]" required></div>
-        <div><label>Due date</label><input type="date" name="installments[${installmentIndex}][due_date]"></div>
-        <div><label>Percentage</label><input type="number" name="installments[${installmentIndex}][percentage]" min="0.01" max="100" step="0.01" required></div>
-        <button type="button" class="remove" onclick="this.parentElement.remove()">Remove</button>`;
+        <input name="installments[${installmentIndex}][label]" placeholder="Installment Title (e.g. 2nd Installment)" required style="flex:2; padding:8px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px;">
+        <input type="date" name="installments[${installmentIndex}][due_date]" style="flex:1; padding:8px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px;">
+        <input type="number" name="installments[${installmentIndex}][percentage]" min="0.01" max="100" step="0.01" placeholder="%" required style="flex:1; padding:8px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px;">
+        <button type="button" class="btn red sm" onclick="this.parentElement.remove()" style="padding:6px 10px;">✕</button>
+    `;
     container.appendChild(row);
     installmentIndex++;
 }
 </script>
-</body>
-</html>
+@endpush

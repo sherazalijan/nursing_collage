@@ -2,21 +2,20 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Support\FinanceAmounts;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicSession;
 use App\Models\Cohort;
 use App\Models\FeeHead;
 use App\Models\FeeInvoice;
 use App\Models\FeeInvoiceAdjustment;
-use App\Models\FeeInvoiceItem;
 use App\Models\FeePayment;
 use App\Models\FeeRefund;
 use App\Models\FeeStructure;
-use App\Models\FeeStructureInstallment;
 use App\Models\Student;
 use App\Models\StudentFeeAssignment;
 use App\Models\StudentScholarship;
+use App\Support\FinanceAmounts;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +27,7 @@ class FinanceController extends Controller
 {
     public function index(Request $request)
     {
-        $filters = $request->only(['search', 'cohort_id', 'academic_session_id']);
+        $filters = $request->only(['search', 'cohort_id', 'academic_session_id', 'from', 'to']);
 
         $query = FeeInvoice::with([
             'student.user', 'student.cohort', 'assignment',
@@ -39,22 +38,27 @@ class FinanceController extends Controller
 
         if ($request->filled('search')) {
             $term = trim($request->input('search'));
-            $query->whereHas('student.user', fn ($q) =>
-                $q->where('name', 'ilike', "%{$term}%")
-                  ->orWhere('username', 'ilike', "%{$term}%")
+            $query->whereHas('student.user', fn ($q) => $q->where('name', 'ilike', "%{$term}%")
+                ->orWhere('username', 'ilike', "%{$term}%")
             );
         }
 
         if ($request->filled('cohort_id')) {
-            $query->whereHas('student', fn ($q) =>
-                $q->where('cohort_id', $request->integer('cohort_id'))
+            $query->whereHas('student', fn ($q) => $q->where('cohort_id', $request->integer('cohort_id'))
             );
         }
 
         if ($request->filled('academic_session_id')) {
-            $query->whereHas('assignment', fn ($q) =>
-                $q->where('academic_session_id', $request->integer('academic_session_id'))
+            $query->whereHas('assignment', fn ($q) => $q->where('academic_session_id', $request->integer('academic_session_id'))
             );
+        }
+
+        if ($request->filled('from')) {
+            $query->whereDate('issue_date', '>=', $request->date('from'));
+        }
+
+        if ($request->filled('to')) {
+            $query->whereDate('issue_date', '<=', $request->date('to'));
         }
 
         $allInvoices = (clone $query)->get();
@@ -74,21 +78,19 @@ class FinanceController extends Controller
         $fullyPaid = $rows->filter(fn ($r) => $r['balance'] <= 0.009);
         $partial = $rows->filter(fn ($r) => $r['paid'] > 0.009 && $r['balance'] > 0.009);
         $unpaid = $rows->filter(fn ($r) => $r['paid'] <= 0.009 && $r['balance'] > 0.009);
-        $overdue = $rows->filter(fn ($r) =>
-            $r['balance'] > 0.009 && $r['invoice']->due_date?->lt(today())
+        $overdue = $rows->filter(fn ($r) => $r['balance'] > 0.009 && $r['invoice']->due_date?->lt(today())
         );
 
         $discounted = $rows->filter(fn ($r) => (float) $r['invoice']->discount_amount > 0);
         $halfFee = $discounted->filter(function ($r) {
             $subtotal = (float) $r['invoice']->subtotal;
+
             return $subtotal > 0 &&
                 abs(((float) $r['invoice']->discount_amount / $subtotal) - 0.5) <= 0.01;
         });
-        $scholarship = $discounted->filter(fn ($r) =>
-            $r['invoice']->adjustments->contains(fn ($a) =>
-                $a->type === 'discount' &&
+        $scholarship = $discounted->filter(fn ($r) => $r['invoice']->adjustments->contains(fn ($a) => $a->type === 'discount' &&
                 str_starts_with(strtolower($a->description), 'scholarship:')
-            )
+        )
         );
 
         $payers = $rows->groupBy(fn ($r) => $r['invoice']->student_id)
@@ -102,22 +104,21 @@ class FinanceController extends Controller
 
         // Receipts increase collections; approved refunds reduce them
         // in the month the refund was processed.
-        $monthlyEvents = $allInvoices->flatMap(fn ($invoice) =>
-            $invoice->payments->flatMap(function ($payment) {
-                $receipt = collect([[
-                    'month' => $payment->received_at?->format('Y-m') ?? 'Unknown',
-                    'amount' => (float) $payment->amount,
-                ]]);
+        $monthlyEvents = $allInvoices->flatMap(fn ($invoice) => $invoice->payments->flatMap(function ($payment) {
+            $receipt = collect([[
+                'month' => $payment->received_at?->format('Y-m') ?? 'Unknown',
+                'amount' => (float) $payment->amount,
+            ]]);
 
-                $refundEvents = $payment->refunds
-                    ->where('status', 'approved')
-                    ->map(fn ($refund) => [
-                        'month' => $refund->processed_at?->format('Y-m') ?? 'Unknown',
-                        'amount' => -(float) $refund->amount,
-                    ]);
+            $refundEvents = $payment->refunds
+                ->where('status', 'approved')
+                ->map(fn ($refund) => [
+                    'month' => $refund->processed_at?->format('Y-m') ?? 'Unknown',
+                    'amount' => -(float) $refund->amount,
+                ]);
 
-                return $receipt->concat($refundEvents);
-            })
+            return $receipt->concat($refundEvents);
+        })
         );
 
         $monthly = $monthlyEvents
@@ -175,21 +176,18 @@ class FinanceController extends Controller
 
         if ($request->filled('search')) {
             $term = trim($request->search);
-            $query->whereHas('student.user', fn ($q) =>
-                $q->where('name', 'ilike', "%{$term}%")
-                  ->orWhere('username', 'ilike', "%{$term}%")
+            $query->whereHas('student.user', fn ($q) => $q->where('name', 'ilike', "%{$term}%")
+                ->orWhere('username', 'ilike', "%{$term}%")
             );
         }
 
         if ($request->filled('cohort_id')) {
-            $query->whereHas('student', fn ($q) =>
-                $q->where('cohort_id', $request->integer('cohort_id'))
+            $query->whereHas('student', fn ($q) => $q->where('cohort_id', $request->integer('cohort_id'))
             );
         }
 
         if ($request->filled('academic_session_id')) {
-            $query->whereHas('assignment', fn ($q) =>
-                $q->where('academic_session_id', $request->integer('academic_session_id'))
+            $query->whereHas('assignment', fn ($q) => $q->where('academic_session_id', $request->integer('academic_session_id'))
             );
         }
 
@@ -201,7 +199,7 @@ class FinanceController extends Controller
             $query->whereDate('issue_date', '<=', $request->date('to'));
         }
 
-        $filename = 'nexus-finance-report-' . now()->format('Ymd-His') . '.csv';
+        $filename = 'nexus-finance-report-'.now()->format('Ymd-His').'.csv';
 
         return response()->streamDownload(function () use ($query) {
             $out = fopen('php://output', 'w');
@@ -298,7 +296,7 @@ class FinanceController extends Controller
             ]);
         }
 
-        if (!empty($data['cohort_id']) && !empty($data['program_id'])) {
+        if (! empty($data['cohort_id']) && ! empty($data['program_id'])) {
             $cohort = Cohort::findOrFail($data['cohort_id']);
 
             if ((int) $cohort->program_id !== (int) $data['program_id']) {
@@ -371,7 +369,7 @@ class FinanceController extends Controller
             }
 
             if ($structure->academic_session_id &&
-                !empty($data['academic_session_id']) &&
+                ! empty($data['academic_session_id']) &&
                 (int) $structure->academic_session_id !== (int) $data['academic_session_id']) {
                 throw new RuntimeException('Selected session does not match this fee structure.');
             }
@@ -396,11 +394,9 @@ class FinanceController extends Controller
 
             $scholarship = StudentScholarship::where('student_id', $student->id)
                 ->where('status', 'active')
-                ->where(fn ($query) =>
-                    $query->whereNull('starts_on')->orWhereDate('starts_on', '<=', today())
+                ->where(fn ($query) => $query->whereNull('starts_on')->orWhereDate('starts_on', '<=', today())
                 )
-                ->where(fn ($query) =>
-                    $query->whereNull('ends_on')->orWhereDate('ends_on', '>=', today())
+                ->where(fn ($query) => $query->whereNull('ends_on')->orWhereDate('ends_on', '>=', today())
                 )
                 ->latest()->first();
 
@@ -446,7 +442,7 @@ class FinanceController extends Controller
 
                 $total = max(0, round($subtotal - $discount, 2));
 
-                $invoiceNumber = 'NEX-' . strtoupper(Str::random(12));
+                $invoiceNumber = 'NEX-'.strtoupper(Str::random(12));
 
                 $invoice = FeeInvoice::create([
                     'student_fee_assignment_id' => $assignment->id,
@@ -470,7 +466,7 @@ class FinanceController extends Controller
                 if ($discount > 0) {
                     $invoice->adjustments()->create([
                         'type' => 'discount',
-                        'description' => 'Scholarship: ' . $scholarship->name,
+                        'description' => 'Scholarship: '.$scholarship->name,
                         'amount' => $discount,
                         'created_by' => Auth::guard('tenant')->id(),
                     ]);
@@ -511,7 +507,7 @@ class FinanceController extends Controller
 
             $payment = FeePayment::create([
                 'fee_invoice_id' => $locked->id,
-                'receipt_number' => 'RCT-' . strtoupper(Str::random(12)),
+                'receipt_number' => 'RCT-'.strtoupper(Str::random(12)),
                 'amount' => $amount,
                 'payment_method' => $data['payment_method'],
                 'reference' => $data['reference'] ?? null,
@@ -724,8 +720,35 @@ class FinanceController extends Controller
 
         return back()->with(
             'status',
-            'Refund request ' . $data['decision'] . '.'
+            'Refund request '.$data['decision'].'.'
         );
     }
 
+    /**
+     * View or download a 3-copy bank fee challan for an invoice.
+     */
+    public function challan(Request $request, FeeInvoice $invoice)
+    {
+        $invoice->load([
+            'student.user', 'student.cohort', 'student.program',
+            'items.feeHead', 'installment', 'payments', 'adjustments',
+        ]);
+
+        $college = request()->attributes->get('tenant');
+
+        if ($request->query('pdf') === '1') {
+            $pdf = Pdf::loadView('admin.finance.challan', [
+                'college' => $college,
+                'invoice' => $invoice,
+            ])->setPaper('a4', 'landscape');
+
+            return $pdf->download("challan-{$invoice->invoice_number}.pdf");
+        }
+
+        return view('admin.finance.challan', [
+            'college' => $college,
+            'invoice' => $invoice,
+        ]);
+    }
 }
+

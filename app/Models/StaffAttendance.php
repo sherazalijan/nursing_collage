@@ -11,7 +11,7 @@ class StaffAttendance extends Model
     protected $fillable = [
         'staff_profile_id', 'attendance_date', 'shift',
         'status', 'check_in', 'check_out',
-        'remarks', 'recorded_by',
+        'remarks', 'recorded_by', 'recorded_via', 'biometric_device_id',
     ];
 
     protected function casts(): array
@@ -22,5 +22,10 @@ class StaffAttendance extends Model
     public function staff()
     {
         return $this->belongsTo(StaffProfile::class, 'staff_profile_id');
+    }
+
+    public function biometricDevice()
+    {
+        return $this->belongsTo(BiometricDevice::class, 'biometric_device_id');
     }
 }

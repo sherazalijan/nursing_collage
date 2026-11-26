@@ -3,8 +3,8 @@
 namespace App\Services\Academic;
 
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class StudentAcademicLifecycle
 {
@@ -22,7 +22,7 @@ class StudentAcademicLifecycle
         ?string $reason = null,
         ?string $remarks = null
     ): void {
-        DB::transaction(function () use (
+        DB::connection('tenant')->transaction(function () use (
             $studentId,
             $targetTermId,
             $targetCohortId,
@@ -31,24 +31,24 @@ class StudentAcademicLifecycle
             $reason,
             $remarks
         ) {
-            $student = DB::table('students')
+            $student = DB::connection('tenant')->table('students')
                 ->where('id', $studentId)
                 ->lockForUpdate()
                 ->first();
 
-            if (!$student) {
+            if (! $student) {
                 $this->fail('student_ids', 'Student does not exist.');
             }
 
-            if (!in_array($student->academic_status ?? 'active', ['active'], true)) {
+            if (! in_array($student->academic_status ?? 'active', ['active'], true)) {
                 $this->fail('student_ids', 'Only active students can be promoted.');
             }
 
-            $targetTerm = DB::table('academic_terms')
+            $targetTerm = DB::connection('tenant')->table('academic_terms')
                 ->where('id', $targetTermId)
                 ->first();
 
-            if (!$targetTerm) {
+            if (! $targetTerm) {
                 $this->fail('target_term_id', 'The selected target semester does not exist.');
             }
 
@@ -57,7 +57,7 @@ class StudentAcademicLifecycle
             }
 
             // Find the student's current academic term from their active class first.
-            $activeMembership = DB::table('academic_class_memberships as m')
+            $activeMembership = DB::connection('tenant')->table('academic_class_memberships as m')
                 ->join('academic_classes as c', 'c.id', '=', 'm.academic_class_id')
                 ->where('m.student_id', $studentId)
                 ->where('m.status', 'active')
@@ -70,8 +70,8 @@ class StudentAcademicLifecycle
             $currentTermId = $activeMembership->academic_term_id ?? null;
 
             // Fallback for students not yet assigned to a class.
-            if (!$currentTermId) {
-                $currentEnrollment = DB::table('student_enrollments')
+            if (! $currentTermId) {
+                $currentEnrollment = DB::connection('tenant')->table('student_enrollments')
                     ->where('student_id', $studentId)
                     ->where('status', 'enrolled')
                     ->orderByDesc('id')
@@ -81,15 +81,15 @@ class StudentAcademicLifecycle
                 $currentTermId = $currentEnrollment->academic_term_id ?? null;
             }
 
-            if (!$currentTermId) {
+            if (! $currentTermId) {
                 $this->fail('student_ids', 'No current active semester enrollment was found.');
             }
 
-            $currentTerm = DB::table('academic_terms')
+            $currentTerm = DB::connection('tenant')->table('academic_terms')
                 ->where('id', $currentTermId)
                 ->first();
 
-            if (!$currentTerm) {
+            if (! $currentTerm) {
                 $this->fail('student_ids', 'The current academic semester could not be found.');
             }
 
@@ -101,22 +101,22 @@ class StudentAcademicLifecycle
                 $this->fail(
                     'target_term_id',
                     'Promotion must be to the immediately following semester. Current semester: '
-                    . $currentTerm->semester_number . '.'
+                    .$currentTerm->semester_number.'.'
                 );
             }
 
             if ($targetCohortId) {
-                $targetCohort = DB::table('cohorts')
+                $targetCohort = DB::connection('tenant')->table('cohorts')
                     ->where('id', $targetCohortId)
                     ->first();
 
-                if (!$targetCohort || (int) $targetCohort->program_id !== (int) $student->program_id) {
+                if (! $targetCohort || (int) $targetCohort->program_id !== (int) $student->program_id) {
                     $this->fail('target_cohort_id', 'The destination cohort must belong to the student program.');
                 }
             }
 
             // Prevent duplicate promotion or enrollment.
-            $existingTargetEnrollment = DB::table('student_enrollments')
+            $existingTargetEnrollment = DB::connection('tenant')->table('student_enrollments')
                 ->where('student_id', $studentId)
                 ->where('academic_term_id', $targetTermId)
                 ->lockForUpdate()
@@ -126,7 +126,7 @@ class StudentAcademicLifecycle
                 $this->fail('student_ids', 'The student already has an enrollment record for the target semester.');
             }
 
-            $existingPromotion = DB::table('student_academic_transitions')
+            $existingPromotion = DB::connection('tenant')->table('student_academic_transitions')
                 ->where('student_id', $studentId)
                 ->where('to_term_id', $targetTermId)
                 ->where('transition_type', 'semester_promotion')
@@ -138,7 +138,7 @@ class StudentAcademicLifecycle
 
             // All offerings in the current semester must have a passing,
             // approved or published result.
-            $offeringIds = DB::table('course_offerings')
+            $offeringIds = DB::connection('tenant')->table('course_offerings')
                 ->where('academic_term_id', $currentTermId)
                 ->pluck('id');
 
@@ -146,7 +146,7 @@ class StudentAcademicLifecycle
                 $this->fail('student_ids', 'The current semester has no course offerings. Promotion cannot be verified.');
             }
 
-            $passingResults = DB::table('course_results')
+            $passingResults = DB::connection('tenant')->table('course_results')
                 ->whereIn('course_offering_id', $offeringIds)
                 ->where('student_id', $studentId)
                 ->whereIn('status', ['approved', 'published'])
@@ -163,11 +163,11 @@ class StudentAcademicLifecycle
             }
 
             // Attendance requirement: 75% of sessions in the current semester.
-            $totalSessions = DB::table('attendance_sessions')
+            $totalSessions = DB::connection('tenant')->table('attendance_sessions')
                 ->whereIn('course_offering_id', $offeringIds)
                 ->count();
 
-            $attendedSessions = DB::table('attendance_records as ar')
+            $attendedSessions = DB::connection('tenant')->table('attendance_records as ar')
                 ->join('attendance_sessions as ats', 'ats.id', '=', 'ar.attendance_session_id')
                 ->whereIn('ats.course_offering_id', $offeringIds)
                 ->where('ar.student_id', $studentId)
@@ -190,7 +190,7 @@ class StudentAcademicLifecycle
             $newCohortId = $targetCohortId ?: $oldCohortId;
 
             // Close the previous semester enrollment without deleting it.
-            DB::table('student_enrollments')
+            DB::connection('tenant')->table('student_enrollments')
                 ->where('student_id', $studentId)
                 ->where('academic_term_id', $currentTermId)
                 ->where('status', 'enrolled')
@@ -200,7 +200,7 @@ class StudentAcademicLifecycle
                 ]);
 
             // Create the next semester enrollment.
-            DB::table('student_enrollments')->insert([
+            DB::connection('tenant')->table('student_enrollments')->insert([
                 'student_id' => $studentId,
                 'academic_term_id' => $targetTermId,
                 'enrolled_at' => $effectiveDate,
@@ -211,7 +211,7 @@ class StudentAcademicLifecycle
             ]);
 
             // Close previous class memberships, preserving their history.
-            DB::table('academic_class_memberships')
+            DB::connection('tenant')->table('academic_class_memberships')
                 ->where('student_id', $studentId)
                 ->where('status', 'active')
                 ->update([
@@ -221,7 +221,7 @@ class StudentAcademicLifecycle
                 ]);
 
             // Update the student's current cohort.
-            DB::table('students')
+            DB::connection('tenant')->table('students')
                 ->where('id', $studentId)
                 ->update([
                     'cohort_id' => $newCohortId,
@@ -230,7 +230,7 @@ class StudentAcademicLifecycle
 
             // Automatically assign the student only if exactly one active
             // destination class matches the new term and cohort.
-            $destinationClasses = DB::table('academic_classes')
+            $destinationClasses = DB::connection('tenant')->table('academic_classes')
                 ->where('academic_term_id', $targetTermId)
                 ->where('status', 'active')
                 ->when(
@@ -246,15 +246,15 @@ class StudentAcademicLifecycle
             if ($destinationClasses->count() === 1) {
                 $destinationClass = $destinationClasses->first();
 
-                $activeCount = DB::table('academic_class_memberships')
+                $activeCount = DB::connection('tenant')->table('academic_class_memberships')
                     ->where('academic_class_id', $destinationClass->id)
                     ->where('status', 'active')
                     ->count();
 
-                if (!$destinationClass->capacity || $activeCount < $destinationClass->capacity) {
+                if (! $destinationClass->capacity || $activeCount < $destinationClass->capacity) {
                     $assignedClassId = $destinationClass->id;
 
-                    DB::table('academic_class_memberships')->insert([
+                    DB::connection('tenant')->table('academic_class_memberships')->insert([
                         'academic_class_id' => $assignedClassId,
                         'student_id' => $studentId,
                         'joined_on' => $effectiveDate,
@@ -269,7 +269,7 @@ class StudentAcademicLifecycle
             }
 
             // Permanent academic transition record.
-            DB::table('student_academic_transitions')->insert([
+            DB::connection('tenant')->table('student_academic_transitions')->insert([
                 'student_id' => $studentId,
                 'from_cohort_id' => $oldCohortId,
                 'to_cohort_id' => $newCohortId,
@@ -278,7 +278,7 @@ class StudentAcademicLifecycle
                 'transition_type' => 'semester_promotion',
                 'effective_on' => $effectiveDate,
                 'approved_by' => $approvedBy,
-                'reference_number' => 'NEX-PROMO-' . strtoupper(Str::random(10)),
+                'reference_number' => 'NEX-PROMO-'.strtoupper(Str::random(10)),
                 'reason' => $reason,
                 'remarks' => $remarks,
                 'metadata' => json_encode([
@@ -307,7 +307,7 @@ class StudentAcademicLifecycle
         ?string $reason = null,
         ?string $remarks = null
     ): void {
-        DB::transaction(function () use (
+        DB::connection('tenant')->transaction(function () use (
             $studentId,
             $targetCohortId,
             $approvedBy,
@@ -315,20 +315,20 @@ class StudentAcademicLifecycle
             $reason,
             $remarks
         ) {
-            $student = DB::table('students')
+            $student = DB::connection('tenant')->table('students')
                 ->where('id', $studentId)
                 ->lockForUpdate()
                 ->first();
 
-            if (!$student) {
+            if (! $student) {
                 $this->fail('student_ids', 'Student does not exist.');
             }
 
-            $targetCohort = DB::table('cohorts')
+            $targetCohort = DB::connection('tenant')->table('cohorts')
                 ->where('id', $targetCohortId)
                 ->first();
 
-            if (!$targetCohort) {
+            if (! $targetCohort) {
                 $this->fail('target_cohort_id', 'Destination cohort does not exist.');
             }
 
@@ -342,7 +342,7 @@ class StudentAcademicLifecycle
                 $this->fail('target_cohort_id', 'The student is already assigned to this cohort.');
             }
 
-            $activeMembership = DB::table('academic_class_memberships as m')
+            $activeMembership = DB::connection('tenant')->table('academic_class_memberships as m')
                 ->join('academic_classes as c', 'c.id', '=', 'm.academic_class_id')
                 ->where('m.student_id', $studentId)
                 ->where('m.status', 'active')
@@ -354,8 +354,8 @@ class StudentAcademicLifecycle
 
             $currentTermId = $activeMembership->academic_term_id ?? null;
 
-            if (!$currentTermId) {
-                $enrollment = DB::table('student_enrollments')
+            if (! $currentTermId) {
+                $enrollment = DB::connection('tenant')->table('student_enrollments')
                     ->where('student_id', $studentId)
                     ->where('status', 'enrolled')
                     ->orderByDesc('id')
@@ -364,11 +364,11 @@ class StudentAcademicLifecycle
                 $currentTermId = $enrollment->academic_term_id ?? null;
             }
 
-            if (!$currentTermId) {
+            if (! $currentTermId) {
                 $this->fail('student_ids', 'No active semester enrollment was found for this student.');
             }
 
-            $targetClasses = DB::table('academic_classes')
+            $targetClasses = DB::connection('tenant')->table('academic_classes')
                 ->where('academic_term_id', $currentTermId)
                 ->where('cohort_id', $targetCohortId)
                 ->where('status', 'active')
@@ -389,7 +389,7 @@ class StudentAcademicLifecycle
             if ($targetClasses->count() === 1) {
                 $destinationClass = $targetClasses->first();
 
-                $activeCount = DB::table('academic_class_memberships')
+                $activeCount = DB::connection('tenant')->table('academic_class_memberships')
                     ->where('academic_class_id', $destinationClass->id)
                     ->where('status', 'active')
                     ->count();
@@ -400,7 +400,7 @@ class StudentAcademicLifecycle
             }
 
             // Close the old class membership.
-            DB::table('academic_class_memberships')
+            DB::connection('tenant')->table('academic_class_memberships')
                 ->where('student_id', $studentId)
                 ->where('status', 'active')
                 ->update([
@@ -409,7 +409,7 @@ class StudentAcademicLifecycle
                     'updated_at' => now(),
                 ]);
 
-            DB::table('students')
+            DB::connection('tenant')->table('students')
                 ->where('id', $studentId)
                 ->update([
                     'cohort_id' => $targetCohortId,
@@ -421,7 +421,7 @@ class StudentAcademicLifecycle
             if ($targetClasses->count() === 1) {
                 $assignedClassId = $targetClasses->first()->id;
 
-                DB::table('academic_class_memberships')->insert([
+                DB::connection('tenant')->table('academic_class_memberships')->insert([
                     'academic_class_id' => $assignedClassId,
                     'student_id' => $studentId,
                     'joined_on' => $effectiveOn,
@@ -434,7 +434,7 @@ class StudentAcademicLifecycle
                 ]);
             }
 
-            DB::table('student_academic_transitions')->insert([
+            DB::connection('tenant')->table('student_academic_transitions')->insert([
                 'student_id' => $studentId,
                 'from_cohort_id' => $oldCohortId,
                 'to_cohort_id' => $targetCohortId,
@@ -443,7 +443,7 @@ class StudentAcademicLifecycle
                 'transition_type' => 'cohort_transfer',
                 'effective_on' => $effectiveOn,
                 'approved_by' => $approvedBy,
-                'reference_number' => 'NEX-TRANSFER-' . strtoupper(Str::random(10)),
+                'reference_number' => 'NEX-TRANSFER-'.strtoupper(Str::random(10)),
                 'reason' => $reason,
                 'remarks' => $remarks,
                 'metadata' => json_encode([

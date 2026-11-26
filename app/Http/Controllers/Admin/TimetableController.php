@@ -3,20 +3,46 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\CourseOffering;
 use App\Models\Cohort;
+use App\Models\CourseOffering;
 use App\Models\Room;
 use App\Models\TenantUser;
 use App\Models\TimetableEntry;
+use App\Models\TimetableSubstitution;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
 class TimetableController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $statusFilter = $request->query('status');
+        $entriesQuery = TimetableEntry::with([
+            'offering.subject',
+            'offering.term.program',
+            'cohort',
+            'teacher',
+            'room',
+            'publisher',
+            'substitutions' => fn ($q) => $q->where('status', 'active')
+                ->with(['originalTeacher', 'substituteTeacher'])
+                ->orderByDesc('substitution_date'),
+        ])->orderBy('day_of_week')
+            ->orderBy('starts_at');
+
+        if (in_array($statusFilter, ['draft', 'published', 'active', 'cancelled'], true)) {
+            $entriesQuery->where('status', $statusFilter);
+        } else {
+            $entriesQuery->whereIn('status', ['draft', 'published', 'active']);
+        }
+
         return view('admin.timetable.index', [
+            'college' => $request->attributes->get('tenant'),
+            'statusFilter' => $statusFilter,
+            'draftCount' => TimetableEntry::where('status', 'draft')->count(),
+            'publishedCount' => TimetableEntry::where('status', 'published')->count(),
             'rooms' => Room::orderBy('name')->get(),
             'offerings' => CourseOffering::with([
                 'subject', 'term.program', 'cohort',
@@ -26,15 +52,16 @@ class TimetableController extends Controller
                 ->whereHas('roles', fn ($q) => $q->whereIn('slug', [
                     'teacher', 'clinical_instructor',
                 ]))->orderBy('name')->get(),
-            'entries' => TimetableEntry::with([
-                'offering.subject',
-                'offering.term.program',
-                'cohort',
-                'teacher',
-                'room',
+            'entries' => $entriesQuery->get(),
+            'substitutions' => TimetableSubstitution::with([
+                'entry.offering.subject',
+                'entry.cohort',
+                'entry.room',
+                'originalTeacher',
+                'substituteTeacher',
             ])->where('status', 'active')
-                ->orderBy('day_of_week')
-                ->orderBy('starts_at')
+                ->orderByDesc('substitution_date')
+                ->limit(50)
                 ->get(),
         ]);
     }
@@ -72,6 +99,8 @@ class TimetableController extends Controller
             'effective_until' => [
                 'nullable', 'date', 'after_or_equal:effective_from',
             ],
+            'status' => ['nullable', 'in:draft,published,active'],
+            'revision_notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $offering = CourseOffering::with('term')->findOrFail(
@@ -99,7 +128,7 @@ class TimetableController extends Controller
                 'teacher', 'clinical_instructor',
             ]))->first();
 
-        if (!$teacher) {
+        if (! $teacher) {
             throw ValidationException::withMessages([
                 'teacher_user_id' => 'Select an active teacher or clinical instructor.',
             ]);
@@ -108,7 +137,7 @@ class TimetableController extends Controller
         $teacherAssigned = $offering->teachers()
             ->where('users.id', $teacher->id)->exists();
 
-        if (!$teacherAssigned) {
+        if (! $teacherAssigned) {
             throw ValidationException::withMessages([
                 'teacher_user_id' => 'Assign the teacher to this course offering in Academic Management first.',
             ]);
@@ -125,17 +154,162 @@ class TimetableController extends Controller
 
         $this->checkConflicts($data);
 
+        $status = $data['status'] ?? 'draft';
+        $revisionNotes = trim((string) ($data['revision_notes'] ?? ''));
+
         TimetableEntry::create([
             ...$data,
-            'status' => 'active',
+            'status' => $status,
+            'revision_notes' => $revisionNotes !== '' ? $revisionNotes : null,
+            'published_at' => $status === 'published' ? now() : null,
+            'published_by' => $status === 'published' ? Auth::guard('tenant')->id() : null,
         ]);
 
         return back()->with('status', 'Timetable entry created successfully.');
     }
 
-    public function cancel(TimetableEntry $entry)
+    public function substitute(Request $request, TimetableEntry $entry)
     {
-        $entry->update(['status' => 'cancelled']);
+        if ($entry->status === 'cancelled') {
+            throw ValidationException::withMessages([
+                'substitution_date' => 'Cannot assign a substitute teacher for a cancelled timetable entry.',
+            ]);
+        }
+
+        $data = $request->validate([
+            'substitute_teacher_id' => ['required', 'integer', 'exists:tenant.users,id'],
+            'substitution_date' => ['required', 'date'],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        if ((int) $data['substitute_teacher_id'] === (int) $entry->teacher_user_id) {
+            throw ValidationException::withMessages([
+                'substitute_teacher_id' => 'Substitute teacher must be different from the assigned teacher.',
+            ]);
+        }
+
+        $substituteTeacher = TenantUser::whereKey($data['substitute_teacher_id'])
+            ->where('status', 'active')
+            ->whereHas('roles', fn ($q) => $q->whereIn('slug', [
+                'teacher', 'clinical_instructor',
+            ]))->first();
+
+        if (! $substituteTeacher) {
+            throw ValidationException::withMessages([
+                'substitute_teacher_id' => 'Select an active teacher or clinical instructor as substitute.',
+            ]);
+        }
+
+        $subDate = Carbon::parse($data['substitution_date'])->toDateString();
+
+        if ($entry->effective_from && $subDate < $entry->effective_from->toDateString()) {
+            throw ValidationException::withMessages([
+                'substitution_date' => 'Substitution date is before the timetable entry effective start date.',
+            ]);
+        }
+
+        if ($entry->effective_until && $subDate > $entry->effective_until->toDateString()) {
+            throw ValidationException::withMessages([
+                'substitution_date' => 'Substitution date is after the timetable entry effective end date.',
+            ]);
+        }
+
+        $duplicateExists = TimetableSubstitution::where('timetable_entry_id', $entry->id)
+            ->whereDate('substitution_date', $subDate)
+            ->where('status', 'active')
+            ->exists();
+
+        if ($duplicateExists) {
+            throw ValidationException::withMessages([
+                'substitution_date' => 'An active substitution already exists for this entry on the selected date.',
+            ]);
+        }
+
+        $dayOfWeek = Carbon::parse($subDate)->dayOfWeekIso;
+
+        $teacherClassConflict = TimetableEntry::where('teacher_user_id', $substituteTeacher->id)
+            ->where('day_of_week', $dayOfWeek)
+            ->whereIn('status', ['draft', 'published', 'active'])
+            ->where('starts_at', '<', $entry->ends_at)
+            ->where('ends_at', '>', $entry->starts_at)
+            ->where(fn ($q) => $q->whereNull('effective_from')->orWhereDate('effective_from', '<=', $subDate))
+            ->where(fn ($q) => $q->whereNull('effective_until')->orWhereDate('effective_until', '>=', $subDate))
+            ->whereDoesntHave('substitutions', fn ($q) => $q->whereDate('substitution_date', $subDate)->where('status', 'active'))
+            ->exists();
+
+        $teacherSubConflict = TimetableSubstitution::where('substitute_teacher_id', $substituteTeacher->id)
+            ->whereDate('substitution_date', $subDate)
+            ->where('status', 'active')
+            ->whereHas('entry', function ($q) use ($entry) {
+                $q->whereIn('status', ['draft', 'published', 'active'])
+                    ->where('starts_at', '<', $entry->ends_at)
+                    ->where('ends_at', '>', $entry->starts_at);
+            })
+            ->exists();
+
+        if ($teacherClassConflict || $teacherSubConflict) {
+            throw ValidationException::withMessages([
+                'substitute_teacher_id' => 'The selected substitute teacher already has a conflicting class at this time on that date.',
+            ]);
+        }
+
+        $reason = trim((string) ($data['reason'] ?? ''));
+
+        TimetableSubstitution::create([
+            'timetable_entry_id' => $entry->id,
+            'original_teacher_id' => $entry->teacher_user_id,
+            'substitute_teacher_id' => $substituteTeacher->id,
+            'substitution_date' => $subDate,
+            'reason' => $reason !== '' ? $reason : null,
+            'status' => 'active',
+            'created_by' => Auth::guard('tenant')->id(),
+        ]);
+
+        return back()->with('status', 'Teacher substitution recorded successfully.');
+    }
+
+    public function publishAll(Request $request)
+    {
+        $data = $request->validate([
+            'revision_notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $updates = [
+            'status' => 'published',
+            'published_at' => now(),
+            'published_by' => Auth::guard('tenant')->id(),
+        ];
+
+        $notes = trim((string) ($data['revision_notes'] ?? ''));
+        if ($notes !== '') {
+            $updates['revision_notes'] = $notes;
+        }
+
+        $count = TimetableEntry::where('status', 'draft')->update($updates);
+
+        if ($count === 0) {
+            return back()->with('status', 'No draft timetable entries to publish.');
+        }
+
+        return back()->with(
+            'status',
+            $count === 1 ? '1 draft timetable entry published.' : "{$count} draft timetable entries published."
+        );
+    }
+
+    public function cancel(Request $request, TimetableEntry $entry)
+    {
+        $data = $request->validate([
+            'revision_notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $updates = ['status' => 'cancelled'];
+        $notes = trim((string) ($data['revision_notes'] ?? ''));
+        if ($notes !== '') {
+            $updates['revision_notes'] = $notes;
+        }
+
+        $entry->update($updates);
 
         return back()->with('status', 'Timetable entry cancelled.');
     }
@@ -143,22 +317,20 @@ class TimetableController extends Controller
     private function checkConflicts(array $data): void
     {
         $query = TimetableEntry::where('day_of_week', $data['day_of_week'])
-            ->where('status', 'active')
+            ->whereIn('status', ['draft', 'published', 'active'])
             ->where('starts_at', '<', $data['ends_at'])
             ->where('ends_at', '>', $data['starts_at']);
 
         // Existing schedule period must overlap the requested period.
-        if (!empty($data['effective_until'])) {
-            $query->where(fn ($q) =>
-                $q->whereNull('effective_from')
-                    ->orWhereDate('effective_from', '<=', $data['effective_until'])
+        if (! empty($data['effective_until'])) {
+            $query->where(fn ($q) => $q->whereNull('effective_from')
+                ->orWhereDate('effective_from', '<=', $data['effective_until'])
             );
         }
 
-        if (!empty($data['effective_from'])) {
-            $query->where(fn ($q) =>
-                $q->whereNull('effective_until')
-                    ->orWhereDate('effective_until', '>=', $data['effective_from'])
+        if (! empty($data['effective_from'])) {
+            $query->where(fn ($q) => $q->whereNull('effective_until')
+                ->orWhereDate('effective_until', '>=', $data['effective_from'])
             );
         }
 
@@ -176,11 +348,11 @@ class TimetableController extends Controller
 
         foreach ($conflicts as $conflict) {
             if ($conflict->room_id == $data['room_id']) {
-                $reasons[] = 'Room conflict: ' . $conflict->room->name;
+                $reasons[] = 'Room conflict: '.$conflict->room->name;
             }
 
             if ($conflict->teacher_user_id == $data['teacher_user_id']) {
-                $reasons[] = 'Teacher conflict: ' . $conflict->teacher->name;
+                $reasons[] = 'Teacher conflict: '.$conflict->teacher->name;
             }
 
             if ($conflict->cohort_id == $data['cohort_id']) {

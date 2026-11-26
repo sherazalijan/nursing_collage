@@ -3,10 +3,23 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AttendanceRecord;
+use App\Models\Cohort;
+use App\Models\FeeInvoice;
+use App\Models\ParentStudentLink;
+use App\Models\Program;
 use App\Models\Role;
+use App\Models\Student;
+use App\Models\StudentDocument;
+use App\Models\StudentStatusHistory;
 use App\Models\TenantUser;
 use App\Services\Tenancy\TenantUserProvisioner;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -14,9 +27,33 @@ class CollegeUserController extends Controller
 {
     public function index(Request $request)
     {
-        $users = TenantUser::with(['roles', 'student.identifiers'])
-            ->latest()
-            ->paginate(20);
+        $query = TenantUser::with(['roles', 'student.identifiers']);
+
+        if ($search = trim((string) $request->query('search', ''))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'ilike', "%{$search}%")
+                    ->orWhere('username', 'ilike', "%{$search}%")
+                    ->orWhere('email', 'ilike', "%{$search}%")
+                    ->orWhere('phone', 'ilike', "%{$search}%")
+                    ->orWhereHas('student.identifiers', function ($identifier) use ($search) {
+                        $identifier->where('value', 'ilike', "%{$search}%");
+                    });
+            });
+        }
+
+        if ($role = $request->query('role')) {
+            $query->whereHas('roles', fn ($q) => $q->where('slug', $role));
+        }
+
+        if ($status = $request->query('status')) {
+            $query->where('status', $status);
+        }
+
+        if ($program = $request->query('program')) {
+            $query->whereHas('student', fn ($q) => $q->where('program_name', 'ilike', "%{$program}%"));
+        }
+
+        $users = $query->latest()->paginate(20)->withQueryString();
 
         return view('admin.users.index', [
             'college' => $request->attributes->get('tenant'),
@@ -46,7 +83,7 @@ class CollegeUserController extends Controller
             'cohort_name' => ['nullable', 'string', 'max:190'],
         ]);
 
-        if (!Role::where('slug', $data['role'])->exists()) {
+        if (! Role::where('slug', $data['role'])->exists()) {
             throw ValidationException::withMessages([
                 'role' => 'Please select a valid college role.',
             ]);
@@ -102,5 +139,372 @@ class CollegeUserController extends Controller
                 ->withInput($request->except('password'))
                 ->withErrors(['creation' => $e->getMessage()]);
         }
+    }
+
+    public function showStudent(int $studentId)
+    {
+        $student = Student::query()
+            ->with([
+                'user.roles',
+                'identifiers',
+                'program',
+                'cohort',
+                'enrollments.term.program',
+                'clinicalRotations.site',
+                'statusHistories.changer',
+                'transitions.fromTerm',
+                'transitions.toTerm',
+            ])
+            ->findOrFail($studentId);
+
+        $parentLinks = ParentStudentLink::query()
+            ->with('parent')
+            ->where('student_id', $student->id)
+            ->latest()
+            ->get();
+
+        $studentDocuments = StudentDocument::query()
+            ->with('verifier')
+            ->where('student_id', $student->id)
+            ->latest()
+            ->get();
+
+        $attendanceTotal = AttendanceRecord::query()->where('student_id', $student->id)->count();
+        $attendancePresent = AttendanceRecord::query()
+            ->where('student_id', $student->id)
+            ->whereIn('status', ['present', 'late'])
+            ->count();
+
+        $invoices = FeeInvoice::with(['payments' => fn ($q) => $q->where('status', 'posted'), 'payments.refunds'])
+            ->where('student_id', $student->id)
+            ->get();
+        $totalBilled = round((float) $invoices->sum('total_amount'), 2);
+        $totalPaid = round((float) $invoices->sum('paid_amount'), 2);
+        $outstanding = max(0, round($totalBilled - $totalPaid, 2));
+
+        return view('admin.users.student-profile', [
+            'student' => $student,
+            'user' => $student->user,
+            'parentLinks' => $parentLinks,
+            'studentDocuments' => $studentDocuments,
+            'programs' => Program::orderBy('name')->get(),
+            'cohorts' => Cohort::orderBy('name')->get(),
+            'attendanceSummary' => [
+                'total' => $attendanceTotal,
+                'present' => $attendancePresent,
+                'rate' => $attendanceTotal > 0 ? round(($attendancePresent / $attendanceTotal) * 100, 1) : null,
+            ],
+            'financeSummary' => [
+                'billed' => $totalBilled,
+                'paid' => $totalPaid,
+                'outstanding' => $outstanding,
+            ],
+            'photoDocument' => $studentDocuments->firstWhere('document_type', 'photograph'),
+            'college' => request()->attributes->get('tenant'),
+        ]);
+    }
+
+    public function updateStudent(Request $request, int $studentId)
+    {
+        $student = Student::query()->findOrFail($studentId);
+        $user = $student->user;
+
+        if (! $user) {
+            abort(404, 'Student account not found.');
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => [
+                'nullable',
+                'email',
+                'max:255',
+                Rule::unique('tenant.users', 'email')->ignore($user->id),
+            ],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'father_name' => ['nullable', 'string', 'max:255'],
+            'father_phone' => ['nullable', 'string', 'max:40'],
+            'emergency_contact_name' => ['nullable', 'string', 'max:255'],
+            'emergency_contact_phone' => ['nullable', 'string', 'max:40'],
+            'emergency_contact_relation' => ['nullable', 'string', 'max:60'],
+            'date_of_birth' => ['nullable', 'date'],
+            'gender' => ['nullable', 'in:male,female,other'],
+            'address' => ['nullable', 'string', 'max:2000'],
+            'admission_date' => ['nullable', 'date'],
+            'admission_number' => ['nullable', 'string', 'max:100'],
+            'program_id' => ['nullable', 'integer', 'exists:tenant.programs,id'],
+            'cohort_id' => ['nullable', 'integer', 'exists:tenant.cohorts,id'],
+            'program_name' => ['nullable', 'string', 'max:255'],
+            'cohort_name' => ['nullable', 'string', 'max:255'],
+            'previous_qualification' => ['nullable', 'string', 'max:255'],
+            'previous_institution' => ['nullable', 'string', 'max:255'],
+            'previous_marks_percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'disciplinary_notes' => ['nullable', 'string', 'max:3000'],
+            'status_change_reason' => ['nullable', 'string', 'max:500'],
+            'academic_status' => [
+                'required',
+                'in:active,graduated,suspended,withdrawn,deferred,transferred',
+            ],
+        ]);
+
+        $program = ! empty($validated['program_id']) ? Program::find($validated['program_id']) : null;
+        $cohort = ! empty($validated['cohort_id']) ? Cohort::find($validated['cohort_id']) : null;
+
+        if ($cohort && $program && (int) $cohort->program_id !== (int) $program->id) {
+            throw ValidationException::withMessages([
+                'cohort_id' => 'Selected cohort does not belong to the selected program.',
+            ]);
+        }
+
+        $actorId = Auth::guard('tenant')->id();
+
+        DB::connection('tenant')->transaction(
+            function () use ($validated, $studentId, $program, $cohort, $actorId) {
+                $lockedStudent = Student::query()
+                    ->lockForUpdate()
+                    ->findOrFail($studentId);
+
+                $lockedUser = $lockedStudent->user;
+
+                if (! $lockedUser) {
+                    abort(404, 'Student account not found.');
+                }
+
+                $previousStatus = $lockedStudent->academic_status;
+
+                $lockedUser->update([
+                    'name' => $validated['name'],
+                    'email' => $validated['email'] ?? null,
+                    'phone' => $validated['phone'] ?? null,
+                ]);
+
+                $lockedStudent->update([
+                    'father_name' => $validated['father_name'] ?? null,
+                    'father_phone' => $validated['father_phone'] ?? null,
+                    'emergency_contact_name' => $validated['emergency_contact_name'] ?? null,
+                    'emergency_contact_phone' => $validated['emergency_contact_phone'] ?? null,
+                    'emergency_contact_relation' => $validated['emergency_contact_relation'] ?? null,
+                    'date_of_birth' => $validated['date_of_birth'] ?? null,
+                    'gender' => $validated['gender'] ?? null,
+                    'address' => $validated['address'] ?? null,
+                    'admission_date' => $validated['admission_date'] ?? null,
+                    'admission_number' => $validated['admission_number'] ?? null,
+                    'program_id' => $program?->id ?? $lockedStudent->program_id,
+                    'cohort_id' => $cohort?->id ?? $lockedStudent->cohort_id,
+                    'program_name' => $program?->name ?? ($validated['program_name'] ?? null),
+                    'cohort_name' => $cohort?->name ?? ($validated['cohort_name'] ?? null),
+                    'previous_qualification' => $validated['previous_qualification'] ?? null,
+                    'previous_institution' => $validated['previous_institution'] ?? null,
+                    'previous_marks_percentage' => $validated['previous_marks_percentage'] ?? null,
+                    'disciplinary_notes' => $validated['disciplinary_notes'] ?? null,
+                    'academic_status' => $validated['academic_status'],
+                ]);
+
+                if ($previousStatus !== $validated['academic_status']) {
+                    StudentStatusHistory::create([
+                        'student_id' => $lockedStudent->id,
+                        'from_status' => $previousStatus,
+                        'to_status' => $validated['academic_status'],
+                        'reason' => $validated['status_change_reason'] ?? 'Updated from student profile',
+                        'changed_by' => $actorId,
+                        'changed_at' => now(),
+                    ]);
+                }
+            }
+        );
+
+        return redirect()
+            ->route('tenant.admin.students.show', $studentId)
+            ->with('success', 'Student profile updated successfully.');
+    }
+
+    public function uploadStudentDocument(Request $request, int $studentId)
+    {
+        $validated = $request->validate([
+            'document_type' => [
+                'required',
+                'in:photograph,cnic_bform,admission_form,matric_certificate,fsc_certificate,transcript,medical_certificate,other',
+            ],
+            'document' => [
+                'required',
+                'file',
+                'max:10240',
+                'mimes:pdf,jpg,jpeg,png,doc,docx',
+            ],
+        ]);
+
+        $student = Student::query()->findOrFail($studentId);
+        $file = $request->file('document');
+        $path = $file->store('tenants/'.DB::connection('tenant')->getDatabaseName()."/students/{$student->id}/documents", 'local');
+
+        StudentDocument::create([
+            'student_id' => $student->id,
+            'document_type' => $validated['document_type'],
+            'original_name' => $file->getClientOriginalName(),
+            'file_path' => $path,
+            'mime_type' => $file->getMimeType(),
+            'file_size' => $file->getSize(),
+            'uploaded_by' => Auth::guard('tenant')->id(),
+            'verification_status' => 'pending',
+        ]);
+
+        return back()->with('success', 'Student document uploaded successfully.');
+    }
+
+    public function verifyStudentDocument(Request $request, int $studentId, int $documentId)
+    {
+        $validated = $request->validate([
+            'verification_status' => ['required', 'in:pending,verified,rejected'],
+            'verification_notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $student = Student::query()->findOrFail($studentId);
+        $document = StudentDocument::query()
+            ->where('student_id', $student->id)
+            ->findOrFail($documentId);
+
+        $document->update([
+            'verification_status' => $validated['verification_status'],
+            'verification_notes' => $validated['verification_notes'] ?? null,
+            'verified_by' => Auth::guard('tenant')->id(),
+            'verified_at' => $validated['verification_status'] === 'pending' ? null : now(),
+        ]);
+
+        return back()->with('success', 'Document verification status updated.');
+    }
+
+    public function downloadStudentDocument(int $studentId, int $documentId)
+    {
+        $student = Student::query()->findOrFail($studentId);
+        $document = StudentDocument::query()
+            ->where('student_id', $student->id)
+            ->findOrFail($documentId);
+
+        abort_unless(
+            Storage::disk('local')->exists($document->file_path),
+            404
+        );
+
+        return Storage::disk('local')
+            ->download($document->file_path, $document->original_name);
+    }
+
+    public function deleteStudentDocument(int $studentId, int $documentId)
+    {
+        $student = Student::query()->findOrFail($studentId);
+        $document = StudentDocument::query()
+            ->where('student_id', $student->id)
+            ->findOrFail($documentId);
+
+        Storage::disk('local')->delete($document->file_path);
+        $document->delete();
+
+        return back()->with('success', 'Student document deleted.');
+    }
+
+    public function bulkStudentStatus(Request $request)
+    {
+        $validated = $request->validate([
+            'student_ids' => ['required', 'array', 'min:1'],
+            'student_ids.*' => ['required', 'integer', 'distinct', 'exists:tenant.students,id'],
+            'academic_status' => ['required', 'in:active,graduated,suspended,withdrawn,deferred,transferred'],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $actorId = Auth::guard('tenant')->id();
+        $updated = 0;
+
+        DB::connection('tenant')->transaction(function () use ($validated, $actorId, &$updated) {
+            $students = Student::query()
+                ->whereIn('id', $validated['student_ids'])
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($students as $student) {
+                $previous = $student->academic_status;
+                if ($previous === $validated['academic_status']) {
+                    continue;
+                }
+
+                $student->update(['academic_status' => $validated['academic_status']]);
+
+                StudentStatusHistory::create([
+                    'student_id' => $student->id,
+                    'from_status' => $previous,
+                    'to_status' => $validated['academic_status'],
+                    'reason' => $validated['reason'] ?? 'Bulk status update',
+                    'changed_by' => $actorId,
+                    'changed_at' => now(),
+                ]);
+
+                $updated++;
+            }
+        });
+
+        return back()->with('status', "Updated status for {$updated} student(s).");
+    }
+
+    public function idCard(Request $request, int $studentId)
+    {
+        $student = Student::query()
+            ->with(['user', 'identifiers', 'program', 'cohort', 'documents'])
+            ->findOrFail($studentId);
+
+        $data = [
+            'college' => $request->attributes->get('tenant'),
+            'student' => $student,
+            'photoDocument' => $student->documents->firstWhere('document_type', 'photograph'),
+        ];
+
+        if ($request->boolean('pdf')) {
+            $pdf = Pdf::loadView('admin.users.student-id-card', $data);
+
+            return $pdf->download('student-id-card-'.$student->id.'.pdf');
+        }
+
+        return view('admin.users.student-id-card', $data);
+    }
+
+    public function printProfile(Request $request, int $studentId)
+    {
+        $student = Student::query()
+            ->with([
+                'user',
+                'identifiers',
+                'program',
+                'cohort',
+                'documents',
+                'enrollments.term.program',
+                'statusHistories.changer',
+            ])
+            ->findOrFail($studentId);
+
+        $data = [
+            'college' => $request->attributes->get('tenant'),
+            'student' => $student,
+            'photoDocument' => $student->documents->firstWhere('document_type', 'photograph'),
+        ];
+
+        if ($request->boolean('pdf')) {
+            $pdf = Pdf::loadView('admin.users.student-print', $data);
+
+            return $pdf->download('student-record-'.$student->id.'.pdf');
+        }
+
+        return view('admin.users.student-print', $data);
+    }
+
+    public function studentPhoto(int $studentId)
+    {
+        $student = Student::query()->findOrFail($studentId);
+        $photo = StudentDocument::query()
+            ->where('student_id', $student->id)
+            ->where('document_type', 'photograph')
+            ->latest()
+            ->first();
+
+        abort_unless($photo && Storage::disk('local')->exists($photo->file_path), 404);
+
+        return Storage::disk('local')->response($photo->file_path);
     }
 }

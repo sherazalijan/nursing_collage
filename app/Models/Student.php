@@ -14,6 +14,9 @@ class Student extends Model
         'enrollment_date', 'academic_status',
         'father_name', 'father_phone', 'date_of_birth',
         'gender', 'address', 'admission_date', 'admission_number',
+        'emergency_contact_name', 'emergency_contact_phone', 'emergency_contact_relation',
+        'previous_qualification', 'previous_institution', 'previous_marks_percentage',
+        'disciplinary_notes',
     ];
 
     protected function casts(): array
@@ -22,6 +25,7 @@ class Student extends Model
             'enrollment_date' => 'date',
             'admission_date' => 'date',
             'date_of_birth' => 'date',
+            'previous_marks_percentage' => 'decimal:2',
         ];
     }
 
@@ -33,6 +37,21 @@ class Student extends Model
     public function identifiers()
     {
         return $this->hasMany(StudentIdentifier::class);
+    }
+
+    public function documents()
+    {
+        return $this->hasMany(StudentDocument::class);
+    }
+
+    public function statusHistories()
+    {
+        return $this->hasMany(StudentStatusHistory::class)->latest('changed_at');
+    }
+
+    public function transitions()
+    {
+        return $this->hasMany(StudentAcademicTransition::class)->latest('effective_on');
     }
 
     public function program()
@@ -59,5 +78,4 @@ class Student extends Model
             'clinical_rotation_id'
         )->withPivot(['assigned_at', 'status'])->withTimestamps();
     }
-
 }

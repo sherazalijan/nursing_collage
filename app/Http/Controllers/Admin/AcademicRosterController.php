@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -107,7 +108,7 @@ class AcademicRosterController extends Controller
                 ->lockForUpdate()
                 ->first();
 
-            if (!$class || !$student) {
+            if (! $class || ! $student) {
                 throw ValidationException::withMessages([
                     'student_id' => 'The class or student is not available.',
                 ]);
@@ -148,7 +149,7 @@ class AcademicRosterController extends Controller
                 'student_id' => $student->id,
                 'joined_on' => now()->toDateString(),
                 'status' => 'active',
-                'added_by' => auth()->id(),
+                'added_by' => Auth::guard('tenant')->id(),
                 'remarks' => 'Added through class roster',
                 'created_at' => now(),
                 'updated_at' => now(),
@@ -178,7 +179,7 @@ class AcademicRosterController extends Controller
                 'updated_at' => now(),
             ]);
 
-        if (!$updated) {
+        if (! $updated) {
             throw ValidationException::withMessages([
                 'membership' => 'The active class membership was not found.',
             ]);

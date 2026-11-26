@@ -18,6 +18,13 @@
         .success{background:#eef8f0;border:1px solid #b7dfc0;padding:16px;border-radius:8px;margin-bottom:20px;overflow-wrap:anywhere}
         .error{color:#b42318}.tag{display:inline-block;background:#eef0f3;padding:5px 9px;border-radius:20px;font-size:12px;margin:2px}
         .table-wrap{overflow-x:auto}
+        .filters{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:10px;margin:18px 0}
+        .filters button{height:43px}
+        .table-wrap table{min-width:1050px}
+        th{background:#f8fafc;color:#475467;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+        td{vertical-align:middle}
+        .status{display:inline-block;padding:5px 9px;border-radius:20px;background:#ecfdf3;color:#027a48;font-size:12px}
+        @media(max-width:850px){.filters{grid-template-columns:1fr 1fr}}
         @media(max-width:650px){.grid{grid-template-columns:1fr}}
     </style>
 </head>
@@ -102,23 +109,58 @@
     </section>
 
     <section class="card">
-        <h2>College accounts ({{ $users->total() }})</h2>
+        <h2>Student and staff directory</h2>
+        <p class="muted">{{ number_format($users->total()) }} matching accounts</p>
+
+        <form method="GET" action="{{ route('tenant.admin.users.index') }}" class="filters">
+            <input name="search" value="{{ request('search') }}" placeholder="Search name, roll number, phone or email">
+            <select name="role">
+                <option value="">All roles</option>
+                @foreach($roles as $role)
+                    <option value="{{ $role->slug }}" @selected(request('role') === $role->slug)>{{ $role->name }}</option>
+                @endforeach
+            </select>
+            <select name="status">
+                <option value="">All account statuses</option>
+                <option value="active" @selected(request('status') === 'active')>Active</option>
+                <option value="pending_activation" @selected(request('status') === 'pending_activation')>Pending activation</option>
+                <option value="suspended" @selected(request('status') === 'suspended')>Suspended</option>
+            </select>
+            <input name="program" value="{{ request('program') }}" placeholder="Program">
+            <button type="submit">Search</button>
+        </form>
+
+        <p><a href="{{ route('tenant.admin.users.index') }}">Clear filters</a></p>
+
         <div class="table-wrap">
             <table>
-                <thead><tr><th>Name</th><th>Username</th><th>Father</th><th>Phone</th><th>Role</th><th>Identifier</th><th>Status</th></tr></thead>
+                <thead><tr><th>Name</th><th>Roll / Username</th><th>Father</th><th>Phone</th><th>Program</th><th>Batch</th><th>Admission No.</th><th>Role</th><th>Status</th></tr></thead>
                 <tbody>
                 @forelse($users as $user)
                     <tr>
-                        <td>{{ $user->name }}</td>
-                        <td>{{ $user->username }}</td>
+                        <td>
+                            <strong>{{ $user->name }}</strong><br>
+                            <small class="muted">{{ $user->email ?? '' }}</small>
+                            @if($user->student)
+                                <br><a href="{{ route('tenant.admin.students.show', $user->student->id) }}">View student profile →</a>
+                            @endif
+                        </td>
+                        <td>
+                            {{ $user->username ?? '—' }}
+                            @foreach($user->student?->identifiers ?? [] as $identifier)
+                                <br><small class="muted">{{ ucfirst(str_replace('_', ' ', $identifier->type)) }}: {{ $identifier->value }}</small>
+                            @endforeach
+                        </td>
                         <td>{{ $user->student?->father_name ?? '—' }}</td>
                         <td>{{ $user->phone ?? '—' }}</td>
+                        <td>{{ $user->student?->program_name ?? '—' }}</td>
+                        <td>{{ $user->student?->cohort_name ?? '—' }}</td>
+                        <td>{{ $user->student?->admission_number ?? '—' }}</td>
                         <td>@foreach($user->roles as $role)<span class="tag">{{ $role->name }}</span>@endforeach</td>
-                        <td>@foreach($user->student?->identifiers ?? [] as $identifier){{ $identifier->value }}@endforeach</td>
-                        <td>{{ str_replace('_', ' ', ucfirst($user->status)) }}</td>
+                        <td><span class="status">{{ str_replace('_', ' ', ucfirst($user->status)) }}</span></td>
                     </tr>
                 @empty
-                    <tr><td colspan="7">No accounts found.</td></tr>
+                    <tr><td colspan="9">No matching accounts found. Try changing your search filters.</td></tr>
                 @endforelse
                 </tbody>
             </table>

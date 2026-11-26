@@ -11,13 +11,15 @@ use Illuminate\Support\Facades\DB;
 
 class AcademicClassAttendanceController extends Controller
 {
-    public function index(int $classId)
+    public function index(int|string $classId)
     {
+        abort_unless(is_numeric($classId), 404);
+        $classId = (int) $classId;
         $class = DB::connection('tenant')->table('academic_classes as c')
             ->join('programs as p', 'p.id', '=', 'c.program_id')
             ->join('academic_terms as t', 't.id', '=', 'c.academic_term_id')
             ->where('c.id', $classId)
-            ->select('c.*', 'p.name as program_name', 't.name as term_name')
+            ->select('c.*', 'p.name as program_name', DB::raw("CONCAT('Semester ', t.semester_number) as term_name"))
             ->first();
 
         abort_unless($class, 404);
@@ -46,8 +48,10 @@ class AcademicClassAttendanceController extends Controller
         ));
     }
 
-    public function store(Request $request, int $classId)
+    public function store(Request $request, int|string $classId)
     {
+        abort_unless(is_numeric($classId), 404);
+        $classId = (int) $classId;
         $class = DB::connection('tenant')->table('academic_classes')
             ->where('id', $classId)->first();
 
@@ -87,12 +91,15 @@ class AcademicClassAttendanceController extends Controller
         ]);
 
         return redirect()
-            ->route('tenant.admin.academics.classes.attendance', $classId)
+            ->route('tenant.admin.academics.classes.attendance.index', $classId)
             ->with('status', 'Class attendance session created.');
     }
 
-    public function printRegister(int $classId, int $sessionId)
+    public function printRegister(int|string $classId, int|string $sessionId)
     {
+        abort_unless(is_numeric($classId) && is_numeric($sessionId), 404);
+        $classId = (int) $classId;
+        $sessionId = (int) $sessionId;
         $class = DB::connection('tenant')->table('academic_classes as c')
             ->join('programs as p', 'p.id', '=', 'c.program_id')
             ->where('c.id', $classId)

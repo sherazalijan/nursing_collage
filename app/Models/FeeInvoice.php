@@ -38,6 +38,11 @@ class FeeInvoice extends Model
         return $this->belongsTo(StudentFeeAssignment::class, 'student_fee_assignment_id');
     }
 
+    public function installment()
+    {
+        return $this->belongsTo(FeeStructureInstallment::class, 'installment_id');
+    }
+
     public function items()
     {
         return $this->hasMany(FeeInvoiceItem::class);

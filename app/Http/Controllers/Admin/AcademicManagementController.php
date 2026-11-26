@@ -9,7 +9,6 @@ use App\Models\Cohort;
 use App\Models\CourseOffering;
 use App\Models\Department;
 use App\Models\Program;
-use App\Models\Role;
 use App\Models\Student;
 use App\Models\StudentEnrollment;
 use App\Models\Subject;
@@ -172,6 +171,11 @@ class AcademicManagementController extends Controller
             ],
         ]);
 
+        $program->subjects()->updateExistingPivot($data['subject_id'], [
+            'semester_number' => $data['semester_number'],
+            'is_required' => $data['is_required'] ?? true,
+        ]);
+
         return $this->success('Subject assigned to program semester.');
     }
 
@@ -230,16 +234,16 @@ class AcademicManagementController extends Controller
             ->where('semester_number', $term->semester_number)
             ->exists();
 
-        if (!$subjectAssigned) {
+        if (! $subjectAssigned) {
             throw ValidationException::withMessages([
                 'subject_id' => 'This subject is not assigned to this program and semester.',
             ]);
         }
 
-        if (!empty($data['cohort_id'])) {
+        if (! empty($data['cohort_id'])) {
             $cohort = Cohort::findOrFail($data['cohort_id']);
 
-            if ($cohort->program_id !== $term->program_id) {
+            if ((int) $cohort->program_id !== (int) $term->program_id) {
                 throw ValidationException::withMessages([
                     'cohort_id' => 'The cohort does not belong to this program.',
                 ]);
@@ -267,11 +271,10 @@ class AcademicManagementController extends Controller
         ]);
 
         $teacher = TenantUser::whereKey($data['teacher_user_id'])
-            ->whereHas('roles', fn ($query) =>
-                $query->whereIn('slug', ['teacher', 'clinical_instructor'])
+            ->whereHas('roles', fn ($query) => $query->whereIn('slug', ['teacher', 'clinical_instructor'])
             )->first();
 
-        if (!$teacher) {
+        if (! $teacher) {
             throw ValidationException::withMessages([
                 'teacher_user_id' => 'Select an active teacher or clinical instructor.',
             ]);
@@ -301,25 +304,43 @@ class AcademicManagementController extends Controller
             'cohort_id' => ['required', 'exists:tenant.cohorts,id'],
         ]);
 
-        $student = Student::findOrFail($data['student_id']);
-        $term = AcademicTerm::findOrFail($data['academic_term_id']);
-        $cohort = Cohort::findOrFail($data['cohort_id']);
+        DB::connection('tenant')->transaction(function () use ($data) {
+            $student = Student::query()
+                ->lockForUpdate()
+                ->findOrFail($data['student_id']);
 
-        if ($cohort->program_id !== $term->program_id) {
-            throw ValidationException::withMessages([
-                'cohort_id' => 'Cohort and academic term must belong to the same program.',
-            ]);
-        }
+            $term = AcademicTerm::query()
+                ->lockForUpdate()
+                ->findOrFail($data['academic_term_id']);
 
-        if ($student->program_id && $student->program_id !== $term->program_id) {
-            throw ValidationException::withMessages([
-                'student_id' => 'This student belongs to another program.',
-            ]);
-        }
+            $cohort = Cohort::query()
+                ->lockForUpdate()
+                ->findOrFail($data['cohort_id']);
 
-        DB::connection('tenant')->transaction(function () use (
-            $student, $term, $cohort
-        ) {
+            if ((int) $cohort->program_id !== (int) $term->program_id) {
+                throw ValidationException::withMessages([
+                    'cohort_id' => 'The selected cohort does not belong to this semester program.',
+                ]);
+            }
+
+            if ($student->program_id &&
+                (int) $student->program_id !== (int) $term->program_id) {
+                throw ValidationException::withMessages([
+                    'student_id' => 'This student belongs to another program.',
+                ]);
+            }
+
+            $existing = StudentEnrollment::query()
+                ->where('student_id', $student->id)
+                ->where('academic_term_id', $term->id)
+                ->first();
+
+            if ($existing && $existing->status !== 'enrolled') {
+                throw ValidationException::withMessages([
+                    'student_id' => 'This student already has an enrollment record for this semester with status: '.$existing->status.'.',
+                ]);
+            }
+
             $student->update([
                 'program_id' => $term->program_id,
                 'cohort_id' => $cohort->id,

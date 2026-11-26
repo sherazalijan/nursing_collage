@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fee Challan - {{ $invoice->invoice_number }}</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+        }
+        body {
+            background-color: #f1f5f9;
+            color: #1e293b;
+            font-size: 11px;
+            line-height: 1.3;
+            padding: 15px;
+        }
+        .action-bar {
+            max-width: 1200px;
+            margin: 0 auto 15px auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #ffffff;
+            padding: 12px 20px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+        .btn-print {
+            background: #2563eb;
+            color: #ffffff;
+            border: none;
+            padding: 8px 18px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 13px;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn-back {
+            background: #e2e8f0;
+            color: #334155;
+            border: none;
+            padding: 8px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 500;
+            font-size: 13px;
+            text-decoration: none;
+        }
+        .challan-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #ffffff;
+            display: flex;
+            border: 1px solid #cbd5e1;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+        }
+        .challan-copy {
+            flex: 1;
+            padding: 16px;
+            border-right: 1.5px dashed #94a3b8;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .challan-copy:last-child {
+            border-right: none;
+        }
+        .header {
+            text-align: center;
+            border-bottom: 2px solid #0f172a;
+            padding-bottom: 8px;
+            margin-bottom: 8px;
+        }
+        .college-title {
+            font-size: 13px;
+            font-weight: 800;
+            text-transform: uppercase;
+            color: #0f172a;
+            letter-spacing: 0.5px;
+        }
+        .college-sub {
+            font-size: 9px;
+            color: #64748b;
+            margin-top: 1px;
+        }
+        .copy-tag {
+            display: inline-block;
+            background: #0f172a;
+            color: #ffffff;
+            padding: 2px 10px;
+            border-radius: 12px;
+            font-size: 9.5px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            margin-top: 5px;
+            text-transform: uppercase;
+        }
+        .bank-details {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+            padding: 5px 8px;
+            margin-bottom: 8px;
+            font-size: 9.5px;
+        }
+        .bank-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 2px;
+        }
+        .bank-row:last-child {
+            margin-bottom: 0;
+        }
+        .bank-label {
+            color: #64748b;
+            font-weight: 500;
+        }
+        .bank-val {
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .meta-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 8px;
+            font-size: 9.5px;
+        }
+        .meta-table td {
+            padding: 2.5px 0;
+        }
+        .meta-table .label {
+            color: #64748b;
+            width: 38%;
+            font-weight: 500;
+        }
+        .meta-table .val {
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .items-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 8px;
+            font-size: 9.5px;
+        }
+        .items-table th {
+            background: #f1f5f9;
+            color: #475569;
+            font-weight: 700;
+            text-align: left;
+            padding: 4px 6px;
+            border-top: 1px solid #cbd5e1;
+            border-bottom: 1px solid #cbd5e1;
+            text-transform: uppercase;
+            font-size: 8.5px;
+        }
+        .items-table td {
+            padding: 3.5px 6px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+        .items-table .amount-col {
+            text-align: right;
+            font-weight: 600;
+        }
+        .summary-box {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+            padding: 6px 8px;
+            margin-bottom: 8px;
+            font-size: 10px;
+        }
+        .summary-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 3px;
+        }
+        .summary-row.total {
+            border-top: 1.5px solid #cbd5e1;
+            padding-top: 4px;
+            margin-top: 4px;
+            font-weight: 800;
+            font-size: 11px;
+            color: #0f172a;
+        }
+        .summary-row.late {
+            color: #b91c1c;
+            font-weight: 700;
+            font-size: 9.5px;
+        }
+        .status-badge {
+            text-align: center;
+            font-size: 9px;
+            font-weight: 800;
+            padding: 3px;
+            border-radius: 4px;
+            text-transform: uppercase;
+            margin-bottom: 8px;
+            letter-spacing: 0.5px;
+        }
+        .status-paid {
+            background: #dcfce7;
+            color: #15803d;
+            border: 1px solid #86efac;
+        }
+        .status-unpaid {
+            background: #fee2e2;
+            color: #b91c1c;
+            border: 1px solid #fca5a5;
+        }
+        .status-partial {
+            background: #fef3c7;
+            color: #b45309;
+            border: 1px solid #fde68a;
+        }
+        .instructions {
+            font-size: 8px;
+            color: #64748b;
+            line-height: 1.35;
+            margin-bottom: 15px;
+            padding-left: 12px;
+        }
+        .signatures {
+            display: flex;
+            justify-content: space-between;
+            margin-top: auto;
+            padding-top: 18px;
+        }
+        .sig-block {
+            text-align: center;
+            width: 45%;
+            border-top: 1px solid #64748b;
+            padding-top: 4px;
+            font-size: 8.5px;
+            font-weight: 600;
+            color: #334155;
+        }
+        @media print {
+            body {
+                background: #ffffff;
+                padding: 0;
+            }
+            .action-bar {
+                display: none !important;
+            }
+            .challan-container {
+                box-shadow: none;
+                border: 1px solid #000000;
+                width: 100%;
+                max-width: 100%;
+            }
+            .challan-copy {
+                border-right: 1px dashed #000000;
+                padding: 10px;
+            }
+            @page {
+                size: A4 landscape;
+                margin: 8mm;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="action-bar">
+    <div>
+        <strong style="font-size:15px; color:#0f172a;">Official Bank Fee Challan</strong>
+        <span style="color:#64748b; margin-left:8px; font-size:13px;">Challan # {{ $invoice->invoice_number }}</span>
+    </div>
+    <div style="display:flex; gap:10px;">
+        @php
+            $isStudent = auth('tenant')->check() && auth('tenant')->user()->hasRole('student');
+        @endphp
+        <a href="{{ $isStudent ? route('tenant.student.finance') : route('tenant.finance.index') }}" class="btn-back">← Back to Fees</a>
+        <a href="?pdf=1" class="btn-print" style="background:#0f172a;">📥 Download PDF</a>
+        <button onclick="window.print()" class="btn-print">🖨️ Print Challan (3-Copy)</button>
+    </div>
+</div>
+
+<div class="challan-container">
+    @php
+        $copies = [
+            'Bank Copy' => 'For Bank processing & records',
+            'College Copy' => 'Submit to Accounts Department',
+            'Student Copy' => 'Retain for Student personal records',
+        ];
+        $studentUser = $invoice->student->user;
+        $student = $invoice->student;
+        $cohort = $student->cohort;
+        $program = $student->program;
+        $installment = $invoice->installment;
+        $lateFee = 500.00;
+        $afterDueTotal = (float)$invoice->total_amount + $lateFee;
+    @endphp
+
+    @foreach($copies as $copyName => $copySub)
+    <div class="challan-copy">
+        <div>
+            <!-- Header -->
+            <div class="header">
+                <div class="college-title">{{ $college->name ?? 'Demo Nursing College' }}</div>
+                <div class="college-sub">Affiliated with PNC & Provincial Examination Board</div>
+                <span class="copy-tag">{{ $copyName }}</span>
+            </div>
+
+            <!-- Bank Accounts Info -->
+            <div class="bank-details">
+                <div class="bank-row">
+                    <span class="bank-label">Bank:</span>
+                    <span class="bank-val">National Bank of Pakistan (NBP)</span>
+                </div>
+                <div class="bank-row">
+                    <span class="bank-label">A/C Title:</span>
+                    <span class="bank-val">{{ $college->name ?? 'Demo Nursing College' }} - Fees</span>
+                </div>
+                <div class="bank-row">
+                    <span class="bank-label">A/C Number:</span>
+                    <span class="bank-val">0142-0045892103 (Branch Code: 0142)</span>
+                </div>
+            </div>
+
+            <!-- Invoice Status -->
+            @if($invoice->status === 'paid')
+                <div class="status-badge status-paid">PAID IN FULL (Receipt Issued)</div>
+            @elseif($invoice->status === 'partial')
+                <div class="status-badge status-partial">PARTIALLY PAID (Bal: PKR {{ number_format($invoice->balance, 2) }})</div>
+            @else
+                <div class="status-badge status-unpaid">UNPAID - DUE BY {{ $invoice->due_date->format('d M Y') }}</div>
+            @endif
+
+            <!-- Metadata -->
+            <table class="meta-table">
+                <tr>
+                    <td class="label">Challan / Inv #:</td>
+                    <td class="val">{{ $invoice->invoice_number }}</td>
+                </tr>
+                <tr>
+                    <td class="label">Issue Date:</td>
+                    <td class="val">{{ $invoice->issue_date->format('d-M-Y') }}</td>
+                </tr>
+                <tr>
+                    <td class="label">Due Date:</td>
+                    <td class="val" style="color:#b91c1c;">{{ $invoice->due_date->format('d-M-Y') }}</td>
+                </tr>
+                <tr>
+                    <td class="label">Student Name:</td>
+                    <td class="val">{{ $studentUser->name }}</td>
+                </tr>
+                <tr>
+                    <td class="label">Roll / Reg No:</td>
+                    <td class="val">{{ $studentUser->username }}</td>
+                </tr>
+                <tr>
+                    <td class="label">Program:</td>
+                    <td class="val">{{ $program->name ?? 'BS Nursing' }}</td>
+                </tr>
+                <tr>
+                    <td class="label">Cohort / Class:</td>
+                    <td class="val">{{ $cohort->name ?? 'BSN 2025' }}</td>
+                </tr>
+                <tr>
+                    <td class="label">Fee Schedule:</td>
+                    <td class="val">{{ $installment->label ?? 'Installment' }}</td>
+                </tr>
+            </table>
+
+            <!-- Itemized Particulars -->
+            <table class="items-table">
+                <thead>
+                    <tr>
+                        <th>Particulars</th>
+                        <th class="amount-col">Amount (PKR)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($invoice->items as $item)
+                    <tr>
+                        <td>{{ $item->description }}</td>
+                        <td class="amount-col">{{ number_format((float)$item->amount, 2) }}</td>
+                    </tr>
+                    @endforeach
+                </tbody>
+            </table>
+
+            <!-- Summary Calculations -->
+            <div class="summary-box">
+                <div class="summary-row">
+                    <span>Gross Subtotal:</span>
+                    <span>PKR {{ number_format((float)$invoice->subtotal, 2) }}</span>
+                </div>
+                @if((float)$invoice->discount_amount > 0)
+                <div class="summary-row" style="color:#15803d;">
+                    <span>Scholarship / Concession:</span>
+                    <span>- PKR {{ number_format((float)$invoice->discount_amount, 2) }}</span>
+                </div>
+                @endif
+                @if((float)$invoice->fine_amount > 0)
+                <div class="summary-row" style="color:#b91c1c;">
+                    <span>Adjustments / Fines:</span>
+                    <span>+ PKR {{ number_format((float)$invoice->fine_amount, 2) }}</span>
+                </div>
+                @endif
+                <div class="summary-row total">
+                    <span>Payable within Due Date:</span>
+                    <span>PKR {{ number_format((float)$invoice->total_amount, 2) }}</span>
+                </div>
+                @if($invoice->status !== 'paid')
+                <div class="summary-row late">
+                    <span>Payable after Due Date (+500 Late Fee):</span>
+                    <span>PKR {{ number_format($afterDueTotal, 2) }}</span>
+                </div>
+                @else
+                <div class="summary-row" style="color:#15803d; font-weight:700;">
+                    <span>Net Paid: PKR {{ number_format($invoice->paid_amount, 2) }}</span>
+                    <span>Bal: PKR 0.00</span>
+                </div>
+                @endif
+            </div>
+
+            <!-- Notes -->
+            <ol class="instructions">
+                <li>Payment can be deposited at any online branch of NBP.</li>
+                <li>Fee once deposited is non-refundable and non-transferable.</li>
+                <li>Bank stamp & cashier signature are compulsory on all copies.</li>
+            </ol>
+        </div>
+
+        <!-- Signature Lines -->
+        <div class="signatures">
+            <div class="sig-block">Depositor / Student</div>
+            <div class="sig-block">Bank Officer / Cashier</div>
+        </div>
+    </div>
+    @endforeach
+</div>
+
+</body>
+</html>

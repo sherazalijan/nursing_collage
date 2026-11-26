@@ -5,11 +5,10 @@ namespace App\Services\Tenancy;
 use App\Models\College;
 use App\Models\ProvisioningJob;
 use App\Models\TenantDatabase;
-use App\Services\Tenancy\TenantDatabasePrivilegeManager;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Config;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
@@ -20,8 +19,8 @@ class CollegeProvisioner
     {
         $uuid = (string) Str::uuid();
         $suffix = str_replace('-', '', $uuid);
-        $databaseName = 'nexus_' . $suffix;
-        $roleName = 'tenant_' . $suffix;
+        $databaseName = 'nexus_'.$suffix;
+        $roleName = 'tenant_'.$suffix;
         $password = Str::random(48);
 
         $college = College::create([
@@ -60,12 +59,12 @@ class CollegeProvisioner
 
         try {
             $pdo = DB::connection('central')->getPdo();
-            $quote = fn ($v) => '"' . str_replace('"', '""', $v) . '"';
+            $quote = fn ($v) => '"'.str_replace('"', '""', $v).'"';
 
             $pdo->exec(
-                "CREATE ROLE {$quote($roleName)} LOGIN PASSWORD " .
-                $pdo->quote($password) .
-                " NOSUPERUSER NOCREATEDB NOCREATEROLE"
+                "CREATE ROLE {$quote($roleName)} LOGIN PASSWORD ".
+                $pdo->quote($password).
+                ' NOSUPERUSER NOCREATEDB NOCREATEROLE'
             );
 
             $pdo->exec("CREATE DATABASE {$quote($databaseName)} OWNER {$quote($roleName)}");
@@ -103,6 +102,13 @@ class CollegeProvisioner
             ]);
 
             DB::purge('tenant');
+
+            // Apply the same restricted database privileges used by
+            // the global tenant migration command.
+            app(TenantDatabasePrivilegeManager::class)->harden(
+                $databaseName,
+                $roleName
+            );
 
             $record->update(['status' => 'ready', 'schema_version' => '1.0.0']);
             $college->update(['status' => 'active', 'activated_at' => now()]);

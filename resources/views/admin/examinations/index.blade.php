@@ -13,6 +13,10 @@
         label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
         input,select{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:7px}
         button,a.btn{background:#20242b;color:white;padding:10px 15px;border:0;border-radius:7px;cursor:pointer;text-decoration:none;display:inline-block}
+        a.btn.gray{background:#64748b}
+        .pill{display:inline-block;padding:4px 9px;border-radius:20px;font-size:11px;font-weight:700;background:#eef4ff;color:#2456a6}
+        .pill.warn{background:#fff8eb;color:#8a5200}
+        .pill.bad{background:#fff0ed;color:#a83225}
         table{width:100%;border-collapse:collapse;font-size:13px}
         th,td{text-align:left;padding:11px;border-bottom:1px solid #eee;vertical-align:top}
         .muted{color:#697386;font-size:13px;line-height:1.5}
@@ -25,7 +29,13 @@
     </style>
 </head>
 <body>
-<header><strong>NEXUS — Examination Management</strong> &nbsp; <a href="{{ route('tenant.dashboard') }}" style="color:white">Dashboard</a></header>
+<header>
+    <strong>NEXUS — Examination Management</strong> &nbsp;
+    <a href="{{ route('tenant.dashboard') }}" style="color:white">Dashboard</a>
+    @if($canViewAnalytics ?? $canManageExams)
+        &nbsp; | &nbsp; <a href="{{ route('tenant.exams.analytics') }}" style="color:white">Examination Analytics</a>
+    @endif
+</header>
 <main>
     <h1>Examination and Results Management</h1>
     <p class="muted">Configure college grading rules, set course assessment modes, manage components and review result approvals.</p>
@@ -35,6 +45,7 @@
         <div class="notice error">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>
     @endif
 
+    @if($canManageExams)
     <section class="card">
         <h2>1. College-wide grading scale</h2>
         <p class="muted">These grading boundaries apply across the college. Configure the ranges according to the college's approved academic policy. Ranges cannot overlap.</p>
@@ -88,9 +99,10 @@
             <button type="submit">Create assessment component</button>
         </form>
     </section>
+    @endif
 
     <section class="card">
-        <h2>3. Courses, marks and result workflow</h2>
+        <h2>{{ $canManageExams ? '3. ' : '' }}Courses, marks and result workflow</h2>
         <div class="scroll"><table>
             <thead><tr><th>Course</th><th>Mode</th><th>Components</th><th>Submitted</th><th>Approved</th><th>Published</th><th>Actions</th></tr></thead>
             <tbody>
@@ -117,6 +129,13 @@
                             <p><a class="btn" href="{{ route('tenant.exams.marks', $component) }}">Enter {{ $component->name }} marks</a></p>
                         @endforeach
 
+                        @if((auth('tenant')->user()->hasRole('college_admin') || auth('tenant')->user()->hasRole('teacher') || auth('tenant')->user()->hasRole('clinical_instructor')) && $offering->assessmentComponents->isNotEmpty())
+                            <form class="inline" method="POST" action="{{ route('tenant.exams.results.submit', $offering) }}">
+                                @csrf
+                                <button type="submit">Calculate and submit results</button>
+                            </form>
+                        @endif
+
                         @if(auth('tenant')->user()->hasRole('examination_controller'))
                             @if($offering->results->where('status','submitted')->count())
                                 <form class="inline" method="POST" action="{{ route('tenant.exams.approve', $offering) }}">
@@ -132,13 +151,15 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="7">No course offerings exist yet. Create courses in Academic Management first.</td></tr>
+                <tr><td colspan="7">{{ $canManageExams ? 'No course offerings exist yet. Create courses in Academic Management first.' : 'No assigned course offerings found.' }}</td></tr>
             @endforelse
             </tbody>
         </table></div>
     </section>
+
+    @if($canViewAnalytics ?? $canManageExams)
+        @include('admin.examinations._analytics')
+    @endif
 </main>
 </body>
 </html>
-
-@include('admin.examinations.analytics')

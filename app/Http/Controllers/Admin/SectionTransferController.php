@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -77,7 +78,7 @@ class SectionTransferController extends Controller
                 ->lockForUpdate()
                 ->first();
 
-            if (!$target) {
+            if (! $target) {
                 throw ValidationException::withMessages([
                     'target_class_id' => 'The destination class is not active.',
                 ]);
@@ -102,7 +103,7 @@ class SectionTransferController extends Controller
                     ->lockForUpdate()
                     ->first();
 
-                if (!$student) {
+                if (! $student) {
                     throw ValidationException::withMessages([
                         'student_ids' => "Student ID {$studentId} was not found.",
                     ]);
@@ -117,7 +118,7 @@ class SectionTransferController extends Controller
                     ->lockForUpdate()
                     ->first();
 
-                if (!$membership) {
+                if (! $membership) {
                     throw ValidationException::withMessages([
                         'student_ids' => "Student ID {$studentId} has no active class membership.",
                     ]);
@@ -135,8 +136,8 @@ class SectionTransferController extends Controller
                 $studentProgramMatches = (int) $student->program_id === (int) $target->program_id;
                 $studentCohortMatches = $student->cohort_id == $target->cohort_id;
 
-                if (!$sameProgram || !$sameTerm || !$sameCohort ||
-                    !$studentProgramMatches || !$studentCohortMatches) {
+                if (! $sameProgram || ! $sameTerm || ! $sameCohort ||
+                    ! $studentProgramMatches || ! $studentCohortMatches) {
                     throw ValidationException::withMessages([
                         'target_class_id' => 'All selected students must match the destination class program, semester, and cohort.',
                     ]);
@@ -156,7 +157,7 @@ class SectionTransferController extends Controller
                     'student_id' => $studentId,
                     'joined_on' => now()->toDateString(),
                     'status' => 'active',
-                    'added_by' => auth()->id(),
+                    'added_by' => Auth::guard('tenant')->id(),
                     'remarks' => $data['remarks'] ?? 'Section transfer',
                     'created_at' => now(),
                     'updated_at' => now(),

@@ -57,6 +57,11 @@
         <a href="#terms">Semesters</a>
         <a href="#offerings">Courses and teachers</a>
         <a href="#enrollment">Student enrollment</a>
+        <a href="{{ route('tenant.admin.academics.classes') }}">Classes & sections →</a>
+        <a href="{{ route('tenant.admin.academics.rosters.index') }}">Class rosters →</a>
+        <a href="{{ route('tenant.admin.academics.section-transfers.index') }}">Section transfers →</a>
+        <a href="{{ route('tenant.admin.academics.lifecycle') }}">Student lifecycle →</a>
+        <a href="{{ route('tenant.admin.academics.reports') }}">Reports →</a>
     </nav>
 
     <section class="card" id="departments">

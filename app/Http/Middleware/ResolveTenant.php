@@ -7,11 +7,10 @@ use App\Models\CollegeDomain;
 use App\Models\TenantDatabase;
 use App\Services\Tenancy\TenantConnectionManager;
 use App\Services\Tenancy\TenantContext;
+use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
-use Closure;
-use Throwable;
 
 class ResolveTenant
 {
@@ -28,17 +27,23 @@ class ResolveTenant
             ->whereNotNull('verified_at')
             ->first();
 
-        if (!$domain) {
+        if (! $domain) {
             abort(404, 'College domain not registered.');
         }
 
         $college = College::query()
             ->whereKey($domain->college_id)
-            ->where('status', 'active')
+            ->whereIn('status', ['active', 'read_only'])
             ->first();
 
-        if (!$college) {
+        if (! $college) {
             abort(403, 'College account is unavailable.');
+        }
+
+        if ($college->status === 'read_only'
+            && ! $request->isMethodSafe()
+            && ! $request->is('logout')) {
+            abort(403, 'College account is currently in read-only mode.');
         }
 
         $database = TenantDatabase::query()
@@ -46,7 +51,7 @@ class ResolveTenant
             ->where('status', 'ready')
             ->first();
 
-        if (!$database || !$database->encrypted_credentials) {
+        if (! $database || ! $database->encrypted_credentials) {
             abort(503, 'College database is unavailable.');
         }
 
@@ -68,8 +73,8 @@ class ResolveTenant
                 ->where('id', 1)
                 ->first();
 
-            if (!$identity ||
-                !hash_equals(
+            if (! $identity ||
+                ! hash_equals(
                     (string) $college->tenant_uuid,
                     (string) $identity->tenant_uuid
                 )) {

@@ -6,12 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\AcademicTerm;
 use App\Models\AssessmentComponent;
 use App\Models\AssessmentMark;
+use App\Models\Cohort;
 use App\Models\CourseOffering;
 use App\Models\CourseResult;
-use App\Models\Cohort;
 use App\Models\GradingRule;
 use App\Models\StudentEnrollment;
-use App\Models\TenantUser;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -22,12 +21,62 @@ class AssessmentManagementController extends Controller
 {
     public function index(Request $request)
     {
+        $user = Auth::guard('tenant')->user();
+        $canManageExams = $user->hasRole('college_admin') || $user->hasRole('examination_controller');
+        $canViewAnalytics = $canManageExams
+            || $user->hasRole('principal')
+            || $user->hasRole('hod')
+            || $user->hasRole('inspector');
         $filters = $request->only(['search', 'cohort_id', 'academic_term_id']);
 
-        $offerings = CourseOffering::with([
+        $offeringsQuery = CourseOffering::with([
             'subject', 'term.program', 'term.session', 'cohort',
             'assessmentComponents', 'results',
-        ])->latest()->get();
+        ]);
+
+        if (! $canViewAnalytics) {
+            $offeringsQuery->whereHas('teachers', fn ($q) => $q->where('users.id', $user->id));
+        }
+
+        $offerings = $offeringsQuery->latest()->get();
+
+        return view('admin.examinations.index', [
+            'canManageExams' => $canManageExams,
+            'canViewAnalytics' => $canViewAnalytics,
+            'offerings' => $offerings,
+            'grades' => GradingRule::orderBy('sort_order')
+                ->orderByDesc('min_percentage')->get(),
+            ...$this->buildAnalyticsData($request),
+        ]);
+    }
+
+    /**
+     * Display the dedicated examination analytics and missing-marks report.
+     */
+    public function analytics(Request $request)
+    {
+        $user = Auth::guard('tenant')->user();
+        $canViewAnalytics = $user->hasRole('college_admin')
+            || $user->hasRole('examination_controller')
+            || $user->hasRole('principal')
+            || $user->hasRole('hod')
+            || $user->hasRole('inspector');
+
+        abort_unless($canViewAnalytics, 403);
+
+        return view('admin.examinations.analytics', $this->buildAnalyticsData($request));
+    }
+
+    /**
+     * Build official examination analytics, component leaderboards, and missing-marks data.
+     */
+    private function buildAnalyticsData(Request $request): array
+    {
+        $filters = $request->only(['search', 'cohort_id', 'academic_term_id']);
+        $search = $request->filled('search') ? trim($request->input('search')) : null;
+        $cohortId = $request->filled('cohort_id') ? $request->integer('cohort_id') : null;
+        $termId = $request->filled('academic_term_id') ? $request->integer('academic_term_id') : null;
+        $like = DB::connection('tenant')->getDriverName() === 'pgsql' ? 'ilike' : 'like';
 
         // Only approved/published results count towards official analytics.
         $resultQuery = CourseResult::with([
@@ -37,24 +86,18 @@ class AssessmentManagementController extends Controller
             'offering.term.program',
         ])->whereIn('status', ['approved', 'published']);
 
-        if ($request->filled('search')) {
-            $term = trim($request->input('search'));
-            $resultQuery->whereHas('student.user', fn ($q) =>
-                $q->where('name', 'ilike', "%{$term}%")
-                  ->orWhere('username', 'ilike', "%{$term}%")
+        if ($search !== null) {
+            $resultQuery->whereHas('student.user', fn ($q) => $q->where('name', $like, "%{$search}%")
+                ->orWhere('username', $like, "%{$search}%")
             );
         }
 
-        if ($request->filled('cohort_id')) {
-            $resultQuery->whereHas('offering', fn ($q) =>
-                $q->where('cohort_id', $request->integer('cohort_id'))
-            );
+        if ($cohortId !== null) {
+            $resultQuery->whereHas('offering', fn ($q) => $q->where('cohort_id', $cohortId));
         }
 
-        if ($request->filled('academic_term_id')) {
-            $resultQuery->whereHas('offering', fn ($q) =>
-                $q->where('academic_term_id', $request->integer('academic_term_id'))
-            );
+        if ($termId !== null) {
+            $resultQuery->whereHas('offering', fn ($q) => $q->where('academic_term_id', $termId));
         }
 
         $results = $resultQuery->get();
@@ -67,6 +110,8 @@ class AssessmentManagementController extends Controller
                 return [
                     'student' => $student,
                     'average' => round($average, 2),
+                    'total_marks' => round((float) $studentResults->sum('total_marks'), 2),
+                    'total_possible' => round((float) $studentResults->sum('total_possible'), 2),
                     'subjects' => $studentResults->count(),
                     'passed' => $studentResults->where('is_pass', true)->count(),
                     'failed' => $studentResults->where('is_pass', false)->count(),
@@ -76,6 +121,7 @@ class AssessmentManagementController extends Controller
             ->values()
             ->map(function ($row, $index) {
                 $row['rank'] = $index + 1;
+
                 return $row;
             });
 
@@ -108,16 +154,154 @@ class AssessmentManagementController extends Controller
             'count' => $items->count(),
         ])->sortBy('grade')->values();
 
+        // Top students by total marks obtained across all entered assessment components.
+        $marksQuery = AssessmentMark::with([
+            'student.user',
+            'student.cohort',
+            'component.offering',
+        ]);
+
+        if ($search !== null) {
+            $marksQuery->whereHas('student.user', fn ($q) => $q->where('name', $like, "%{$search}%")
+                ->orWhere('username', $like, "%{$search}%")
+            );
+        }
+
+        if ($cohortId !== null) {
+            $marksQuery->whereHas('component.offering', fn ($q) => $q->where('cohort_id', $cohortId));
+        }
+
+        if ($termId !== null) {
+            $marksQuery->whereHas('component.offering', fn ($q) => $q->where('academic_term_id', $termId));
+        }
+
+        $componentTopStudents = $marksQuery->get()
+            ->groupBy('student_id')
+            ->map(function ($studentMarks) {
+                $student = $studentMarks->first()->student;
+                $totalObtained = (float) $studentMarks->sum('marks_obtained');
+                $totalMax = (float) $studentMarks->sum(
+                    fn ($mark) => (float) ($mark->component?->max_marks ?? 0)
+                );
+
+                return [
+                    'student' => $student,
+                    'total_marks' => round($totalObtained, 2),
+                    'total_possible' => round($totalMax, 2),
+                    'percentage' => $totalMax > 0
+                        ? round(($totalObtained / $totalMax) * 100, 2) : 0,
+                    'components_count' => $studentMarks->count(),
+                ];
+            })
+            ->sort(function ($a, $b) {
+                $byMarks = $b['total_marks'] <=> $a['total_marks'];
+
+                return $byMarks !== 0 ? $byMarks : ($b['percentage'] <=> $a['percentage']);
+            })
+            ->values()
+            ->map(function ($row, $index) {
+                $row['rank'] = $index + 1;
+
+                return $row;
+            })
+            ->take(10);
+
+        // Missing marks detection: enrolled students with missing marks for course components.
+        $offeringsForMissing = CourseOffering::with([
+            'subject',
+            'term.program',
+            'term.session',
+            'cohort',
+            'assessmentComponents',
+        ])
+            ->when($cohortId !== null, fn ($q) => $q->where(function ($nested) use ($cohortId) {
+                $nested->where('cohort_id', $cohortId)->orWhereNull('cohort_id');
+            }))
+            ->when($termId !== null, fn ($q) => $q->where('academic_term_id', $termId))
+            ->get()
+            ->filter(fn ($offering) => $offering->assessmentComponents->isNotEmpty());
+
+        $missingMarks = collect();
+        $missingMarksCount = 0;
+
+        if ($offeringsForMissing->isNotEmpty()) {
+            $termIds = $offeringsForMissing->pluck('academic_term_id')->unique()->values();
+            $componentIds = $offeringsForMissing
+                ->flatMap(fn ($offering) => $offering->assessmentComponents->pluck('id'))
+                ->unique()
+                ->values();
+
+            $enrollmentsQuery = StudentEnrollment::with(['student.user', 'student.cohort'])
+                ->whereIn('academic_term_id', $termIds)
+                ->where('status', 'enrolled');
+
+            if ($search !== null) {
+                $enrollmentsQuery->whereHas('student.user', fn ($q) => $q->where('name', $like, "%{$search}%")
+                    ->orWhere('username', $like, "%{$search}%")
+                );
+            }
+
+            if ($cohortId !== null) {
+                $enrollmentsQuery->whereHas('student', fn ($q) => $q->where('cohort_id', $cohortId));
+            }
+
+            $enrollmentsByTerm = $enrollmentsQuery->get()
+                ->filter(fn ($enrollment) => $enrollment->student !== null)
+                ->groupBy('academic_term_id');
+
+            $existingMarkLookup = [];
+            if ($componentIds->isNotEmpty()) {
+                AssessmentMark::query()
+                    ->whereIn('assessment_component_id', $componentIds)
+                    ->get(['assessment_component_id', 'student_id'])
+                    ->each(function ($mark) use (&$existingMarkLookup) {
+                        $existingMarkLookup[$mark->assessment_component_id.':'.$mark->student_id] = true;
+                    });
+            }
+
+            foreach ($offeringsForMissing as $offering) {
+                $termEnrollments = $enrollmentsByTerm->get($offering->academic_term_id, collect());
+
+                foreach ($termEnrollments as $enrollment) {
+                    $student = $enrollment->student;
+
+                    if ($offering->cohort_id && (int) $student->cohort_id !== (int) $offering->cohort_id) {
+                        continue;
+                    }
+
+                    $missingComponents = $offering->assessmentComponents
+                        ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
+                        ->filter(fn ($component) => ! isset($existingMarkLookup[$component->id.':'.$student->id]))
+                        ->values();
+
+                    if ($missingComponents->isNotEmpty()) {
+                        $totalComponents = $offering->assessmentComponents->count();
+                        $missingCount = $missingComponents->count();
+                        $enteredCount = $totalComponents - $missingCount;
+                        $missingMarksCount += $missingCount;
+
+                        $missingMarks->push([
+                            'student' => $student,
+                            'offering' => $offering,
+                            'missing_components' => $missingComponents->pluck('name')->all(),
+                            'missing_count' => $missingCount,
+                            'entered_count' => $enteredCount,
+                            'total_components' => $totalComponents,
+                            'status' => $enteredCount === 0 ? 'No marks entered' : 'Partial marks',
+                        ]);
+                    }
+                }
+            }
+        }
+
         $passCount = $results->where('is_pass', true)->count();
         $failCount = $results->where('is_pass', false)->count();
         $totalResults = $results->count();
 
-        return view('admin.examinations.index', [
-            'offerings' => $offerings,
-            'grades' => GradingRule::orderBy('sort_order')
-                ->orderByDesc('min_percentage')->get(),
+        return [
             'examCohorts' => Cohort::orderBy('name')->get(),
-            'examTerms' => AcademicTerm::orderByDesc('starts_on')->get(),
+            'examTerms' => AcademicTerm::with(['program', 'session'])
+                ->orderByDesc('starts_on')->get(),
             'examFilters' => $filters,
             'examAnalytics' => [
                 'total' => $totalResults,
@@ -132,11 +316,14 @@ class AssessmentManagementController extends Controller
                 'top_students' => $studentRankings->take(10),
                 'top_three' => $studentRankings->take(3),
                 'top_five' => $studentRankings->take(5),
+                'component_top_students' => $componentTopStudents,
                 'subject_performance' => $subjectPerformance,
                 'cohort_performance' => $cohortPerformance,
                 'grade_distribution' => $gradeDistribution,
+                'missing_marks' => $missingMarks,
+                'missing_marks_count' => $missingMarksCount,
             ],
-        ]);
+        ];
     }
 
     public function addGrade(Request $request)
@@ -276,7 +463,7 @@ class AssessmentManagementController extends Controller
                 'required',
                 'numeric',
                 'min:0',
-                'max:' . (float) $component->max_marks,
+                'max:'.(float) $component->max_marks,
             ],
             'remarks' => ['nullable', 'array'],
             'remarks.*' => ['nullable', 'string', 'max:1000'],
@@ -297,13 +484,12 @@ class AssessmentManagementController extends Controller
             // Lock the enrolled students while marks are being saved.
             // This closes the gap between the earlier authorization check
             // and the database writes.
-            $enrollmentQuery = \App\Models\StudentEnrollment::query()
+            $enrollmentQuery = StudentEnrollment::query()
                 ->where('academic_term_id', $component->offering->academic_term_id)
                 ->where('status', 'enrolled');
 
             if ($component->offering->cohort_id) {
-                $enrollmentQuery->whereHas('student', fn ($query) =>
-                    $query->where('cohort_id', $component->offering->cohort_id)
+                $enrollmentQuery->whereHas('student', fn ($query) => $query->where('cohort_id', $component->offering->cohort_id)
                 );
             }
 
@@ -319,7 +505,7 @@ class AssessmentManagementController extends Controller
             sort($submittedStudentIds);
 
             if ($currentStudentIds !== $submittedStudentIds) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'marks' => 'Course enrollment changed. Reload the marks page before submitting again.',
                 ]);
             }
@@ -415,7 +601,7 @@ class AssessmentManagementController extends Controller
                 foreach ($components as $component) {
                     $mark = $studentMarks->get($component->id);
 
-                    if (!$mark) {
+                    if (! $mark) {
                         throw new RuntimeException(
                             "Marks are missing for student {$student->user->name} in {$component->name}."
                         );
@@ -440,12 +626,11 @@ class AssessmentManagementController extends Controller
                 $percentage = round(($earned / $possible) * 100, 2);
 
                 $grade = $gradeRules->first(
-                    fn ($rule) =>
-                        $percentage >= (float) $rule->min_percentage &&
+                    fn ($rule) => $percentage >= (float) $rule->min_percentage &&
                         $percentage <= (float) $rule->max_percentage
                 );
 
-                if (!$grade) {
+                if (! $grade) {
                     throw new RuntimeException(
                         "No grading rule covers {$percentage}% for {$student->user->name}."
                     );
@@ -548,6 +733,7 @@ class AssessmentManagementController extends Controller
                 ->exists();
 
             abort_unless($assigned, 403, 'You are not assigned to this course.');
+
             return;
         }
 
@@ -561,8 +747,7 @@ class AssessmentManagementController extends Controller
             ->where('status', 'enrolled');
 
         if ($offering->cohort_id) {
-            $query->whereHas('student', fn ($q) =>
-                $q->where('cohort_id', $offering->cohort_id)
+            $query->whereHas('student', fn ($q) => $q->where('cohort_id', $offering->cohort_id)
             );
         }
 

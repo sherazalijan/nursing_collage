@@ -1,5 +1,45 @@
 <?php
 
+use App\Http\Controllers\Admin\AcademicClassAttendanceController;
+use App\Http\Controllers\Admin\AcademicClassController;
+use App\Http\Controllers\Admin\AcademicClassOfferingController;
+use App\Http\Controllers\Admin\AcademicLifecycleController;
+use App\Http\Controllers\Admin\AcademicManagementController;
+use App\Http\Controllers\Admin\AcademicReportsController;
+use App\Http\Controllers\Admin\AcademicRosterController;
+use App\Http\Controllers\Admin\AdmissionController;
+use App\Http\Controllers\Admin\AssessmentManagementController;
+use App\Http\Controllers\Admin\AttendanceAnalyticsController;
+use App\Http\Controllers\Admin\AttendanceController;
+use App\Http\Controllers\Admin\BiometricAttendanceController;
+use App\Http\Controllers\Admin\BulkUserImportController;
+use App\Http\Controllers\Admin\ClinicalManagementController;
+use App\Http\Controllers\Admin\CollegeUserController;
+use App\Http\Controllers\Admin\FinanceController;
+use App\Http\Controllers\Admin\LibraryController;
+use App\Http\Controllers\Admin\ParentAccessController;
+use App\Http\Controllers\Admin\SectionTransferController;
+use App\Http\Controllers\Admin\StaffManagementController;
+use App\Http\Controllers\Admin\TimetableController;
+use App\Http\Controllers\Auth\TenantActivationController;
+use App\Http\Controllers\Auth\TenantAuthController;
+use App\Http\Controllers\Auth\TenantPasswordController;
+use App\Http\Controllers\Platform\PlatformAuthController;
+use App\Http\Controllers\Platform\PlatformController;
+use App\Http\Controllers\Portal\ClinicalLogController;
+use App\Http\Controllers\Portal\ParentResultController;
+use App\Http\Controllers\Portal\StaffLeaveController;
+use App\Http\Controllers\Portal\StudentAttendanceController;
+use App\Http\Controllers\Portal\StudentFinanceController;
+use App\Http\Controllers\Portal\StudentProfileController;
+use App\Http\Controllers\Portal\StudentResultController;
+use App\Http\Controllers\Tenant\DashboardController;
+use App\Http\Middleware\EnsurePlatformAuthenticated;
+use App\Http\Middleware\EnsureTenantAuthenticated;
+use App\Http\Middleware\EnsureTenantRole;
+use App\Http\Middleware\ResolveTenant;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -7,13 +47,12 @@ Route::get('/', function () {
     return Inertia::render('Welcome');
 });
 
-
-\Illuminate\Support\Facades\Route::middleware(
-    \App\Http\Middleware\ResolveTenant::class
-)->get('/tenant/health', function (\Illuminate\Http\Request $request) {
+Route::middleware(
+    ResolveTenant::class
+)->get('/tenant/health', function (Request $request) {
     $college = $request->attributes->get('tenant');
 
-    $database = \Illuminate\Support\Facades\DB::connection('tenant')
+    $database = DB::connection('tenant')
         ->selectOne('SELECT current_database() AS database_name');
 
     return response()->json([
@@ -24,742 +63,864 @@ Route::get('/', function () {
     ]);
 });
 
+// Biometric device machine push / webhook endpoint (protected by tenant resolution and device API key)
+Route::middleware(
+    ResolveTenant::class
+)->post('/api/biometric/push', [
+    BiometricAttendanceController::class,
+    'pushPunches',
+])->name('tenant.api.biometric.push');
 
-\Illuminate\Support\Facades\Route::middleware(
-    \App\Http\Middleware\ResolveTenant::class
+Route::middleware(
+    ResolveTenant::class
 )->group(function () {
-    \Illuminate\Support\Facades\Route::get('/login',
-        [\App\Http\Controllers\Auth\TenantAuthController::class, 'show']
+    Route::get('/login',
+        [TenantAuthController::class, 'show']
     )->name('tenant.login');
 
-    \Illuminate\Support\Facades\Route::post('/login',
-        [\App\Http\Controllers\Auth\TenantAuthController::class, 'store']
+    Route::post('/login',
+        [TenantAuthController::class, 'store']
     )->name('tenant.login.submit');
 
-
-    \Illuminate\Support\Facades\Route::get('/activate/{token}',
-        [\App\Http\Controllers\Auth\TenantActivationController::class, 'show']
+    Route::get('/activate/{token}',
+        [TenantActivationController::class, 'show']
     )->name('tenant.activation.show');
 
-    \Illuminate\Support\Facades\Route::post('/activate/{token}',
-        [\App\Http\Controllers\Auth\TenantActivationController::class, 'activate']
+    Route::post('/activate/{token}',
+        [TenantActivationController::class, 'activate']
     )->name('tenant.activation.submit');
 
-    \Illuminate\Support\Facades\Route::post('/logout',
-        [\App\Http\Controllers\Auth\TenantAuthController::class, 'destroy']
+    Route::post('/logout',
+        [TenantAuthController::class, 'destroy']
     )->name('tenant.logout');
 
-    \Illuminate\Support\Facades\Route::middleware(
-        \App\Http\Middleware\EnsureTenantAuthenticated::class
+    Route::middleware(
+        EnsureTenantAuthenticated::class
     )->group(function () {
-        \Illuminate\Support\Facades\Route::get('/dashboard', [
-            \App\Http\Controllers\Tenant\DashboardController::class,
+        Route::get('/dashboard', [
+            DashboardController::class,
             'index',
         ])->name('tenant.dashboard');
 
-        \Illuminate\Support\Facades\Route::get('/account/change-password',
-            [\App\Http\Controllers\Auth\TenantPasswordController::class, 'show']
+        Route::get('/account/change-password',
+            [TenantPasswordController::class, 'show']
         )->name('tenant.password.change');
 
-        \Illuminate\Support\Facades\Route::post('/account/change-password',
-            [\App\Http\Controllers\Auth\TenantPasswordController::class, 'update']
+        Route::post('/account/change-password',
+            [TenantPasswordController::class, 'update']
         )->name('tenant.password.update');
     });
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin',
 ])->prefix('admin')->name('tenant.admin.')->group(function () {
 
-    \Illuminate\Support\Facades\Route::get('/students/{studentId}', [
-        \App\Http\Controllers\Admin\CollegeUserController::class,
+    Route::get('/admissions', [AdmissionController::class, 'index'])->name('admissions.index');
+    Route::post('/admissions', [AdmissionController::class, 'store'])->name('admissions.store');
+    Route::post('/admissions/{applicationId}/review', [AdmissionController::class, 'review'])
+        ->whereNumber('applicationId')->name('admissions.review');
+    Route::post('/admissions/{applicationId}/enroll', [AdmissionController::class, 'enroll'])
+        ->whereNumber('applicationId')->name('admissions.enroll');
+
+    Route::post('/students/bulk-status', [
+        CollegeUserController::class,
+        'bulkStudentStatus',
+    ])->name('students.bulk-status');
+
+    Route::get('/students/{studentId}', [
+        CollegeUserController::class,
         'showStudent',
     ])->whereNumber('studentId')->name('students.show');
 
-    \Illuminate\Support\Facades\Route::put('/students/{studentId}', [
-        \App\Http\Controllers\Admin\CollegeUserController::class,
+    Route::put('/students/{studentId}', [
+        CollegeUserController::class,
         'updateStudent',
     ])->whereNumber('studentId')->name('students.update');
 
-    \Illuminate\Support\Facades\Route::post('/students/{studentId}/documents', [
-        \App\Http\Controllers\Admin\CollegeUserController::class,
+    Route::get('/students/{studentId}/id-card', [
+        CollegeUserController::class,
+        'idCard',
+    ])->whereNumber('studentId')->name('students.id-card');
+
+    Route::get('/students/{studentId}/print', [
+        CollegeUserController::class,
+        'printProfile',
+    ])->whereNumber('studentId')->name('students.print');
+
+    Route::get('/students/{studentId}/photo', [
+        CollegeUserController::class,
+        'studentPhoto',
+    ])->whereNumber('studentId')->name('students.photo');
+
+    Route::post('/students/{studentId}/documents', [
+        CollegeUserController::class,
         'uploadStudentDocument',
     ])->whereNumber('studentId')->name('students.documents.upload');
 
-    \Illuminate\Support\Facades\Route::get('/students/{studentId}/documents/{documentId}/download', [
-        \App\Http\Controllers\Admin\CollegeUserController::class,
+    Route::post('/students/{studentId}/documents/{documentId}/verify', [
+        CollegeUserController::class,
+        'verifyStudentDocument',
+    ])->whereNumber('studentId')->whereNumber('documentId')->name('students.documents.verify');
+
+    Route::get('/students/{studentId}/documents/{documentId}/download', [
+        CollegeUserController::class,
         'downloadStudentDocument',
     ])->whereNumber('studentId')->whereNumber('documentId')->name('students.documents.download');
 
-    \Illuminate\Support\Facades\Route::delete('/students/{studentId}/documents/{documentId}', [
-        \App\Http\Controllers\Admin\CollegeUserController::class,
+    Route::delete('/students/{studentId}/documents/{documentId}', [
+        CollegeUserController::class,
         'deleteStudentDocument',
     ])->whereNumber('studentId')->whereNumber('documentId')->name('students.documents.delete');
 
-    \Illuminate\Support\Facades\Route::get('/users',
-        [\App\Http\Controllers\Admin\CollegeUserController::class, 'index']
+    Route::get('/users',
+        [CollegeUserController::class, 'index']
     )->name('users.index');
 
-    \Illuminate\Support\Facades\Route::post('/users',
-        [\App\Http\Controllers\Admin\CollegeUserController::class, 'store']
+    Route::post('/users',
+        [CollegeUserController::class, 'store']
     )->name('users.store');
 
-    \Illuminate\Support\Facades\Route::get('/users/import',
-        [\App\Http\Controllers\Admin\BulkUserImportController::class, 'show']
+    Route::get('/users/import',
+        [BulkUserImportController::class, 'show']
     )->name('users.import');
 
-    \Illuminate\Support\Facades\Route::get('/users/import/template',
-        [\App\Http\Controllers\Admin\BulkUserImportController::class, 'template']
+    Route::get('/users/import/template',
+        [BulkUserImportController::class, 'template']
     )->name('users.template');
 
-    \Illuminate\Support\Facades\Route::post('/users/import/preview',
-        [\App\Http\Controllers\Admin\BulkUserImportController::class, 'preview']
+    Route::post('/users/import/preview',
+        [BulkUserImportController::class, 'preview']
     )->name('users.preview');
 
-    \Illuminate\Support\Facades\Route::post('/users/import/confirm',
-        [\App\Http\Controllers\Admin\BulkUserImportController::class, 'confirm']
+    Route::post('/users/import/confirm',
+        [BulkUserImportController::class, 'confirm']
     )->name('users.import.confirm');
 });
 
-
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin',
 ])->prefix('admin/academics')->name('tenant.admin.academics.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/', [
-        \App\Http\Controllers\Admin\AcademicManagementController::class, 'index'
+    Route::get('/', [
+        AcademicManagementController::class, 'index',
     ])->name('index');
 
-    \Illuminate\Support\Facades\Route::post('/departments', [
-        \App\Http\Controllers\Admin\AcademicManagementController::class, 'department'
+    Route::post('/departments', [
+        AcademicManagementController::class, 'department',
     ])->name('departments.store');
 
-    \Illuminate\Support\Facades\Route::post('/programs', [
-        \App\Http\Controllers\Admin\AcademicManagementController::class, 'program'
+    Route::post('/programs', [
+        AcademicManagementController::class, 'program',
     ])->name('programs.store');
 
-    \Illuminate\Support\Facades\Route::post('/sessions', [
-        \App\Http\Controllers\Admin\AcademicManagementController::class, 'session'
+    Route::post('/sessions', [
+        AcademicManagementController::class, 'session',
     ])->name('sessions.store');
 
-    \Illuminate\Support\Facades\Route::post('/cohorts', [
-        \App\Http\Controllers\Admin\AcademicManagementController::class, 'cohort'
+    Route::post('/cohorts', [
+        AcademicManagementController::class, 'cohort',
     ])->name('cohorts.store');
 
-    \Illuminate\Support\Facades\Route::post('/subjects', [
-        \App\Http\Controllers\Admin\AcademicManagementController::class, 'subject'
+    Route::post('/subjects', [
+        AcademicManagementController::class, 'subject',
     ])->name('subjects.store');
 
-    \Illuminate\Support\Facades\Route::post('/subjects/map', [
-        \App\Http\Controllers\Admin\AcademicManagementController::class, 'mapSubject'
+    Route::post('/subjects/map', [
+        AcademicManagementController::class, 'mapSubject',
     ])->name('subjects.map');
 
-    \Illuminate\Support\Facades\Route::post('/terms', [
-        \App\Http\Controllers\Admin\AcademicManagementController::class, 'term'
+    Route::post('/terms', [
+        AcademicManagementController::class, 'term',
     ])->name('terms.store');
 
-    \Illuminate\Support\Facades\Route::post('/offerings', [
-        \App\Http\Controllers\Admin\AcademicManagementController::class, 'offering'
+    Route::post('/offerings', [
+        AcademicManagementController::class, 'offering',
     ])->name('offerings.store');
 
-    \Illuminate\Support\Facades\Route::post('/teachers/assign', [
-        \App\Http\Controllers\Admin\AcademicManagementController::class, 'assignTeacher'
+    Route::post('/teachers/assign', [
+        AcademicManagementController::class, 'assignTeacher',
     ])->name('teachers.assign');
 
-    \Illuminate\Support\Facades\Route::post('/enrollments', [
-        \App\Http\Controllers\Admin\AcademicManagementController::class, 'enrollStudent'
+    Route::post('/enrollments', [
+        AcademicManagementController::class, 'enrollStudent',
     ])->name('enrollments.store');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin,examination_controller',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,examination_controller,teacher,clinical_instructor,principal,hod,inspector',
 ])->prefix('admin/examinations')->name('tenant.exams.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/', [
-        \App\Http\Controllers\Admin\AssessmentManagementController::class,
+    Route::get('/', [
+        AssessmentManagementController::class,
         'index',
     ])->name('index');
+});
 
-    \Illuminate\Support\Facades\Route::post('/grading-rules', [
-        \App\Http\Controllers\Admin\AssessmentManagementController::class,
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,examination_controller,principal,hod,inspector',
+])->prefix('admin/examinations')->name('tenant.exams.')->group(function () {
+    Route::get('/analytics', [
+        AssessmentManagementController::class,
+        'analytics',
+    ])->name('analytics');
+});
+
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,examination_controller',
+])->prefix('admin/examinations')->name('tenant.exams.')->group(function () {
+    Route::post('/grading-rules', [
+        AssessmentManagementController::class,
         'addGrade',
     ])->name('grades.store');
 
-    \Illuminate\Support\Facades\Route::post('/components', [
-        \App\Http\Controllers\Admin\AssessmentManagementController::class,
+    Route::post('/components', [
+        AssessmentManagementController::class,
         'addComponent',
     ])->name('components.store');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':teacher,clinical_instructor,college_admin',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':teacher,clinical_instructor,college_admin',
 ])->prefix('assessments')->name('tenant.exams.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/{component}/marks', [
-        \App\Http\Controllers\Admin\AssessmentManagementController::class,
+    Route::get('/{component}/marks', [
+        AssessmentManagementController::class,
         'marks',
     ])->name('marks');
 
-    \Illuminate\Support\Facades\Route::post('/{component}/marks', [
-        \App\Http\Controllers\Admin\AssessmentManagementController::class,
+    Route::post('/{component}/marks', [
+        AssessmentManagementController::class,
         'saveMarks',
     ])->name('marks.store');
 
-    \Illuminate\Support\Facades\Route::post('/course-offerings/{offering}/submit-results', [
-        \App\Http\Controllers\Admin\AssessmentManagementController::class,
+    Route::post('/course-offerings/{offering}/submit-results', [
+        AssessmentManagementController::class,
         'submitResults',
     ])->name('results.submit');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':examination_controller',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':examination_controller',
 ])->prefix('admin/examinations')->name('tenant.exams.')->group(function () {
-    \Illuminate\Support\Facades\Route::post('/course-offerings/{offering}/approve', [
-        \App\Http\Controllers\Admin\AssessmentManagementController::class,
+    Route::post('/course-offerings/{offering}/approve', [
+        AssessmentManagementController::class,
         'approveResults',
     ])->name('approve');
 
-    \Illuminate\Support\Facades\Route::post('/course-offerings/{offering}/publish', [
-        \App\Http\Controllers\Admin\AssessmentManagementController::class,
+    Route::post('/course-offerings/{offering}/publish', [
+        AssessmentManagementController::class,
         'publishResults',
     ])->name('publish');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':student',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':student',
 ])->group(function () {
-    \Illuminate\Support\Facades\Route::get('/my/results',
-        [\App\Http\Controllers\Portal\StudentResultController::class, 'index']
+    Route::get('/my/profile',
+        [StudentProfileController::class, 'show']
+    )->name('tenant.student.profile');
+
+    Route::get('/my/syllabus/{offeringId}/download',
+        [AcademicClassOfferingController::class, 'downloadSyllabus']
+    )->name('tenant.student.syllabus.download');
+
+    Route::get('/my/results',
+        [StudentResultController::class, 'index']
     )->name('tenant.student.results');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':parent',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':parent',
 ])->group(function () {
-    \Illuminate\Support\Facades\Route::get('/parent/results',
-        [\App\Http\Controllers\Portal\ParentResultController::class, 'index']
+    Route::get('/parent/results',
+        [ParentResultController::class, 'index']
     )->name('tenant.parent.results');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin',
 ])->prefix('admin/parent-access')->name('tenant.admin.parents.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/',
-        [\App\Http\Controllers\Admin\ParentAccessController::class, 'index']
+    Route::get('/',
+        [ParentAccessController::class, 'index']
     )->name('index');
 
-    \Illuminate\Support\Facades\Route::post('/',
-        [\App\Http\Controllers\Admin\ParentAccessController::class, 'store']
+    Route::post('/',
+        [ParentAccessController::class, 'store']
     )->name('store');
 
-    \Illuminate\Support\Facades\Route::post('/{link}/revoke',
-        [\App\Http\Controllers\Admin\ParentAccessController::class, 'revoke']
+    Route::post('/{link}/revoke',
+        [ParentAccessController::class, 'revoke']
     )->name('revoke');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin,accountant',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,accountant',
 ])->prefix('admin/finance')->name('tenant.finance.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/', [
-        \App\Http\Controllers\Admin\FinanceController::class, 'index',
+    Route::get('/', [
+        FinanceController::class, 'index',
     ])->name('index');
 
-    \Illuminate\Support\Facades\Route::get('/reports/export', [
-        \App\Http\Controllers\Admin\FinanceController::class, 'exportAnalytics',
+    Route::get('/reports/export', [
+        FinanceController::class, 'exportAnalytics',
     ])->name('reports.export');
 
-    \Illuminate\Support\Facades\Route::post('/heads', [
-        \App\Http\Controllers\Admin\FinanceController::class, 'storeHead',
+    Route::post('/heads', [
+        FinanceController::class, 'storeHead',
     ])->name('heads.store');
 
-    \Illuminate\Support\Facades\Route::post('/structures', [
-        \App\Http\Controllers\Admin\FinanceController::class, 'storeStructure',
+    Route::post('/structures', [
+        FinanceController::class, 'storeStructure',
     ])->name('structures.store');
 
-    \Illuminate\Support\Facades\Route::post('/assignments', [
-        \App\Http\Controllers\Admin\FinanceController::class, 'assignStudent',
+    Route::post('/assignments', [
+        FinanceController::class, 'assignStudent',
     ])->name('assignments.store');
 
-    \Illuminate\Support\Facades\Route::post('/invoices/{invoice}/payments', [
-        \App\Http\Controllers\Admin\FinanceController::class, 'recordPayment',
+    Route::post('/invoices/{invoice}/payments', [
+        FinanceController::class, 'recordPayment',
     ])->name('payments.store');
 
-    \Illuminate\Support\Facades\Route::post('/invoices/{invoice}/fines', [
-        \App\Http\Controllers\Admin\FinanceController::class, 'addFine',
+    Route::post('/invoices/{invoice}/fines', [
+        FinanceController::class, 'addFine',
     ])->name('fines.store');
 
-    \Illuminate\Support\Facades\Route::post('/payments/{payment}/refunds', [
-        \App\Http\Controllers\Admin\FinanceController::class, 'requestRefund',
+    Route::post('/payments/{payment}/refunds', [
+        FinanceController::class, 'requestRefund',
     ])->name('refunds.store');
 
-    \Illuminate\Support\Facades\Route::post('/refunds/{refund}/decision', [
-        \App\Http\Controllers\Admin\FinanceController::class, 'decideRefund',
+    Route::post('/refunds/{refund}/decision', [
+        FinanceController::class, 'decideRefund',
     ])->name('refunds.decision');
+
+    Route::get('/invoices/{invoice}/challan', [
+        FinanceController::class, 'challan',
+    ])->name('invoices.challan');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':student',
-])->get('/my/fees', [
-    \App\Http\Controllers\Portal\StudentFinanceController::class, 'index',
-])->name('tenant.student.finance');
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':student',
+])->group(function () {
+    Route::get('/my/fees', [
+        StudentFinanceController::class, 'index',
+    ])->name('tenant.student.finance');
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin,hr',
+    Route::get('/my/fees/{invoice}/challan', [
+        StudentFinanceController::class, 'challan',
+    ])->name('tenant.student.finance.challan');
+});
+
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,hr',
 ])->prefix('admin/hr')->name('tenant.hr.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/', [
-        \App\Http\Controllers\Admin\StaffManagementController::class,
+    Route::get('/', [
+        StaffManagementController::class,
         'index',
     ])->name('index');
 
-    \Illuminate\Support\Facades\Route::post('/profiles', [
-        \App\Http\Controllers\Admin\StaffManagementController::class,
+    Route::post('/profiles', [
+        StaffManagementController::class,
         'createProfile',
     ])->name('profiles.store');
 
-    \Illuminate\Support\Facades\Route::post('/attendance', [
-        \App\Http\Controllers\Admin\StaffManagementController::class,
+    Route::post('/attendance', [
+        StaffManagementController::class,
         'recordAttendance',
     ])->name('attendance.store');
 
-    \Illuminate\Support\Facades\Route::post('/leave/{leaveRequest}/review', [
-        \App\Http\Controllers\Admin\StaffManagementController::class,
+    Route::post('/leave/{leaveRequest}/review', [
+        StaffManagementController::class,
         'reviewLeave',
     ])->name('leave.review');
+
+    Route::get('/payroll', [
+        StaffManagementController::class,
+        'payroll',
+    ])->name('payroll');
+
+    Route::post('/payroll/process', [
+        StaffManagementController::class,
+        'processPayroll',
+    ])->name('payroll.process');
+
+    Route::post('/payroll/{payroll}/paid', [
+        StaffManagementController::class,
+        'markPayrollPaid',
+    ])->name('payroll.paid');
+
+    Route::get('/payroll/payslip/{staffId}/{month}', [
+        StaffManagementController::class,
+        'payslip',
+    ])->whereNumber('staffId')->name('payroll.payslip');
+
+    Route::get('/biometric', [
+        BiometricAttendanceController::class,
+        'index',
+    ])->name('biometric');
+
+    Route::post('/biometric/devices', [
+        BiometricAttendanceController::class,
+        'storeDevice',
+    ])->name('biometric.devices.store');
+
+    Route::post('/biometric/map', [
+        BiometricAttendanceController::class,
+        'mapStaffBiometric',
+    ])->name('biometric.map');
+
+    Route::post('/biometric/sync', [
+        BiometricAttendanceController::class,
+        'syncPendingLogs',
+    ])->name('biometric.sync');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':teacher,accountant,librarian,hr,examination_controller,clinical_instructor,hospital_coordinator,principal',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':teacher,accountant,librarian,hr,examination_controller,clinical_instructor,hospital_coordinator,principal,hod',
 ])->prefix('staff/leave')->name('tenant.staff.leave.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/', [
-        \App\Http\Controllers\Portal\StaffLeaveController::class,
+    Route::get('/', [
+        StaffLeaveController::class,
         'index',
     ])->name('index');
 
-    \Illuminate\Support\Facades\Route::post('/', [
-        \App\Http\Controllers\Portal\StaffLeaveController::class,
+    Route::post('/', [
+        StaffLeaveController::class,
         'store',
     ])->name('store');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin,teacher,clinical_instructor',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,teacher,clinical_instructor',
 ])->prefix('attendance')->name('tenant.attendance.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/', [
-        \App\Http\Controllers\Admin\AttendanceController::class, 'index',
+    Route::get('/', [
+        AttendanceController::class, 'index',
     ])->name('index');
 
-    \Illuminate\Support\Facades\Route::post('/sessions', [
-        \App\Http\Controllers\Admin\AttendanceController::class, 'store',
+    Route::post('/sessions', [
+        AttendanceController::class, 'store',
     ])->name('store');
 
-    \Illuminate\Support\Facades\Route::get('/sessions/{attendanceSession}', [
-        \App\Http\Controllers\Admin\AttendanceController::class, 'show',
+    Route::get('/sessions/{attendanceSession}', [
+        AttendanceController::class, 'show',
     ])->name('show');
 
-    \Illuminate\Support\Facades\Route::post('/sessions/{attendanceSession}/qr', [
-        \App\Http\Controllers\Admin\AttendanceController::class, 'rotateQr',
+    Route::post('/sessions/{attendanceSession}/qr', [
+        AttendanceController::class, 'rotateQr',
     ])->name('qr');
 
-    \Illuminate\Support\Facades\Route::post('/sessions/{attendanceSession}/manual', [
-        \App\Http\Controllers\Admin\AttendanceController::class, 'manual',
+    Route::post('/sessions/{attendanceSession}/manual', [
+        AttendanceController::class, 'manual',
     ])->name('manual');
 
-    \Illuminate\Support\Facades\Route::post('/sessions/{attendanceSession}/close', [
-        \App\Http\Controllers\Admin\AttendanceController::class, 'close',
+    Route::post('/sessions/{attendanceSession}/close', [
+        AttendanceController::class, 'close',
     ])->name('close');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':student',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':student',
 ])->group(function () {
-    \Illuminate\Support\Facades\Route::get('/attendance/scan/{attendanceSession}/{token}', [
-        \App\Http\Controllers\Portal\StudentAttendanceController::class, 'scan',
+    Route::get('/attendance/scan/{attendanceSession}/{token}', [
+        StudentAttendanceController::class, 'scan',
     ])->name('tenant.attendance.scan');
 
-    \Illuminate\Support\Facades\Route::post('/attendance/scan/{attendanceSession}/confirm', [
-        \App\Http\Controllers\Portal\StudentAttendanceController::class, 'confirm',
+    Route::post('/attendance/scan/{attendanceSession}/confirm', [
+        StudentAttendanceController::class, 'confirm',
     ])->name('tenant.attendance.scan.confirm');
 
-    \Illuminate\Support\Facades\Route::get('/my/attendance', [
-        \App\Http\Controllers\Portal\StudentAttendanceController::class, 'history',
+    Route::get('/my/attendance', [
+        StudentAttendanceController::class, 'history',
     ])->name('tenant.student.attendance');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin',
 ])->prefix('admin/timetable')->name('tenant.timetable.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/', [
-        \App\Http\Controllers\Admin\TimetableController::class, 'index',
+    Route::get('/', [
+        TimetableController::class, 'index',
     ])->name('index');
 
-    \Illuminate\Support\Facades\Route::post('/rooms', [
-        \App\Http\Controllers\Admin\TimetableController::class, 'storeRoom',
+    Route::post('/rooms', [
+        TimetableController::class, 'storeRoom',
     ])->name('rooms.store');
 
-    \Illuminate\Support\Facades\Route::post('/entries', [
-        \App\Http\Controllers\Admin\TimetableController::class, 'store',
+    Route::post('/entries', [
+        TimetableController::class, 'store',
     ])->name('store');
 
-    \Illuminate\Support\Facades\Route::post('/entries/{entry}/cancel', [
-        \App\Http\Controllers\Admin\TimetableController::class, 'cancel',
+    Route::post('/entries/{entry}/cancel', [
+        TimetableController::class, 'cancel',
     ])->name('cancel');
+
+    Route::post('/entries/{entry}/substitute', [
+        TimetableController::class, 'substitute',
+    ])->name('substitute');
+
+    Route::post('/publish-all', [
+        TimetableController::class, 'publishAll',
+    ])->name('publish');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin,clinical_instructor,hospital_coordinator',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,clinical_instructor,hospital_coordinator',
 ])->prefix('admin/clinical')->name('tenant.clinical.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/', [
-        \App\Http\Controllers\Admin\ClinicalManagementController::class, 'index',
+    Route::get('/', [
+        ClinicalManagementController::class, 'index',
     ])->name('index');
 
-    \Illuminate\Support\Facades\Route::post('/sites', [
-        \App\Http\Controllers\Admin\ClinicalManagementController::class, 'storeSite',
+    Route::post('/sites', [
+        ClinicalManagementController::class, 'storeSite',
     ])->name('sites.store');
 
-    \Illuminate\Support\Facades\Route::post('/wards', [
-        \App\Http\Controllers\Admin\ClinicalManagementController::class, 'storeWard',
+    Route::post('/wards', [
+        ClinicalManagementController::class, 'storeWard',
     ])->name('wards.store');
 
-    \Illuminate\Support\Facades\Route::post('/preceptors', [
-        \App\Http\Controllers\Admin\ClinicalManagementController::class, 'storePreceptor',
+    Route::post('/preceptors', [
+        ClinicalManagementController::class, 'storePreceptor',
     ])->name('preceptors.store');
 
-    \Illuminate\Support\Facades\Route::post('/rotations', [
-        \App\Http\Controllers\Admin\ClinicalManagementController::class, 'storeRotation',
+    Route::post('/rotations', [
+        ClinicalManagementController::class, 'storeRotation',
     ])->name('rotations.store');
 
-    \Illuminate\Support\Facades\Route::post('/sessions', [
-        \App\Http\Controllers\Admin\ClinicalManagementController::class, 'storeSession',
+    Route::post('/sessions', [
+        ClinicalManagementController::class, 'storeSession',
     ])->name('sessions.store');
 
-    \Illuminate\Support\Facades\Route::post('/competencies', [
-        \App\Http\Controllers\Admin\ClinicalManagementController::class, 'storeCompetency',
+    Route::post('/competencies', [
+        ClinicalManagementController::class, 'storeCompetency',
     ])->name('competencies.store');
 
-    \Illuminate\Support\Facades\Route::post('/competency-assessments', [
-        \App\Http\Controllers\Admin\ClinicalManagementController::class, 'assessCompetency',
+    Route::post('/competency-assessments', [
+        ClinicalManagementController::class, 'assessCompetency',
     ])->name('competencies.assess');
 
-    \Illuminate\Support\Facades\Route::get('/sessions/{session}/attendance', [
-        \App\Http\Controllers\Admin\ClinicalManagementController::class, 'attendance',
+    Route::get('/sessions/{session}/attendance', [
+        ClinicalManagementController::class, 'attendance',
     ])->name('attendance');
 
-    \Illuminate\Support\Facades\Route::post('/sessions/{session}/attendance', [
-        \App\Http\Controllers\Admin\ClinicalManagementController::class, 'saveAttendance',
+    Route::post('/sessions/{session}/attendance', [
+        ClinicalManagementController::class, 'saveAttendance',
     ])->name('attendance.save');
 
-    \Illuminate\Support\Facades\Route::post('/logs/{logId}/review', [
-        \App\Http\Controllers\Admin\ClinicalManagementController::class, 'reviewLog',
+    Route::post('/logs/{logId}/review', [
+        ClinicalManagementController::class, 'reviewLog',
     ])->name('logs.review');
 });
 
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':student',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':student',
 ])->group(function () {
-    \Illuminate\Support\Facades\Route::get('/my/clinical-logbook', [
-        \App\Http\Controllers\Portal\ClinicalLogController::class, 'index',
+    Route::get('/my/clinical-logbook', [
+        ClinicalLogController::class, 'index',
     ])->name('tenant.clinical.logbook');
 
-    \Illuminate\Support\Facades\Route::post('/my/clinical-logbook', [
-        \App\Http\Controllers\Portal\ClinicalLogController::class, 'store',
+    Route::post('/my/clinical-logbook', [
+        ClinicalLogController::class, 'store',
     ])->name('tenant.clinical.logs.store');
 });
 
-
 // NEXUS Library Management
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin,librarian',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,librarian',
 ])->prefix('admin/library')->name('tenant.library.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/', [
-        \App\Http\Controllers\Admin\LibraryController::class, 'index',
+    Route::get('/', [
+        LibraryController::class, 'index',
     ])->name('index');
 
-    \Illuminate\Support\Facades\Route::post('/books', [
-        \App\Http\Controllers\Admin\LibraryController::class, 'storeBook',
+    Route::post('/books', [
+        LibraryController::class, 'storeBook',
     ])->name('books.store');
 
-    \Illuminate\Support\Facades\Route::post('/books/{book}/copies', [
-        \App\Http\Controllers\Admin\LibraryController::class, 'storeCopy',
+    Route::post('/books/{book}/copies', [
+        LibraryController::class, 'storeCopy',
     ])->name('copies.store');
 
-    \Illuminate\Support\Facades\Route::post('/issue', [
-        \App\Http\Controllers\Admin\LibraryController::class, 'issue',
+    Route::post('/issue', [
+        LibraryController::class, 'issue',
     ])->name('issue');
 
-    \Illuminate\Support\Facades\Route::post('/loans/{loan}/return', [
-        \App\Http\Controllers\Admin\LibraryController::class, 'returnBook',
+    Route::post('/loans/{loan}/return', [
+        LibraryController::class, 'returnBook',
     ])->name('loans.return');
 
-    \Illuminate\Support\Facades\Route::post('/loans/{loan}/fine-payment', [
-        \App\Http\Controllers\Admin\LibraryController::class, 'payFine',
+    Route::post('/loans/{loan}/fine-payment', [
+        LibraryController::class, 'payFine',
     ])->name('loans.fine-payment');
 });
 
-
 // NEXUS PLATFORM — separate Super Admin authentication (not tenant-scoped)
-\Illuminate\Support\Facades\Route::prefix('platform')->name('platform.')->group(function () {
-    \Illuminate\Support\Facades\Route::get('/login', [
-        \App\Http\Controllers\Platform\PlatformAuthController::class, 'show',
+Route::prefix('platform')->name('platform.')->group(function () {
+    Route::get('/login', [
+        PlatformAuthController::class, 'show',
     ])->name('login');
 
-    \Illuminate\Support\Facades\Route::post('/login', [
-        \App\Http\Controllers\Platform\PlatformAuthController::class, 'login',
+    Route::post('/login', [
+        PlatformAuthController::class, 'login',
     ])->middleware('throttle:5,1')->name('login.submit');
 
-    \Illuminate\Support\Facades\Route::middleware(
-        \App\Http\Middleware\EnsurePlatformAuthenticated::class
+    Route::middleware(
+        EnsurePlatformAuthenticated::class
     )->group(function () {
-        \Illuminate\Support\Facades\Route::post('/logout', [
-            \App\Http\Controllers\Platform\PlatformAuthController::class, 'logout',
+        Route::post('/logout', [
+            PlatformAuthController::class, 'logout',
         ])->name('logout');
 
-        \Illuminate\Support\Facades\Route::get('/', [
-            \App\Http\Controllers\Platform\PlatformController::class, 'dashboard',
+        Route::get('/', [
+            PlatformController::class, 'dashboard',
         ])->name('dashboard');
 
-        \Illuminate\Support\Facades\Route::get('/colleges', [
-            \App\Http\Controllers\Platform\PlatformController::class, 'colleges',
+        Route::get('/colleges', [
+            PlatformController::class, 'colleges',
         ])->name('colleges');
 
-        \Illuminate\Support\Facades\Route::get('/colleges/create', [
-            \App\Http\Controllers\Platform\PlatformController::class, 'createCollege',
+        Route::get('/colleges/create', [
+            PlatformController::class, 'createCollege',
         ])->name('colleges.create');
 
-        \Illuminate\Support\Facades\Route::post('/colleges', [
-            \App\Http\Controllers\Platform\PlatformController::class, 'storeCollege',
+        Route::post('/colleges', [
+            PlatformController::class, 'storeCollege',
         ])->middleware('throttle:3,1')->name('colleges.store');
 
-        \Illuminate\Support\Facades\Route::post('/colleges/{college}/domains/{domain}/verify', [
-            \App\Http\Controllers\Platform\PlatformController::class, 'verifyDomain',
+        Route::post('/colleges/{college}/domains/{domain}/verify', [
+            PlatformController::class, 'verifyDomain',
         ])->name('colleges.domains.verify');
 
-        \Illuminate\Support\Facades\Route::post('/colleges/{college}/status', [
-            \App\Http\Controllers\Platform\PlatformController::class, 'updateStatus',
+        Route::post('/colleges/{college}/status', [
+            PlatformController::class, 'updateStatus',
         ])->name('colleges.status');
     });
 });
 
 // Mandatory multi-factor authentication for NEXUS platform administrators.
-\Illuminate\Support\Facades\Route::prefix('platform')
+Route::prefix('platform')
     ->name('platform.')
-    ->middleware(\App\Http\Middleware\EnsurePlatformAuthenticated::class)
+    ->middleware(EnsurePlatformAuthenticated::class)
     ->group(function () {
-        \Illuminate\Support\Facades\Route::get('/mfa/setup', [
-            \App\Http\Controllers\Platform\PlatformAuthController::class,
+        Route::get('/mfa/setup', [
+            PlatformAuthController::class,
             'showMfaSetup',
         ])->name('mfa.setup');
 
-        \Illuminate\Support\Facades\Route::post('/mfa/setup', [
-            \App\Http\Controllers\Platform\PlatformAuthController::class,
+        Route::post('/mfa/setup', [
+            PlatformAuthController::class,
             'verifyMfaSetup',
         ])->middleware('throttle:5,1')->name('mfa.setup.verify');
 
-        \Illuminate\Support\Facades\Route::get('/mfa/challenge', [
-            \App\Http\Controllers\Platform\PlatformAuthController::class,
+        Route::get('/mfa/challenge', [
+            PlatformAuthController::class,
             'showMfaChallenge',
         ])->name('mfa.challenge');
 
-        \Illuminate\Support\Facades\Route::post('/mfa/challenge', [
-            \App\Http\Controllers\Platform\PlatformAuthController::class,
+        Route::post('/mfa/challenge', [
+            PlatformAuthController::class,
             'verifyMfaChallenge',
         ])->middleware('throttle:5,1')->name('mfa.challenge.verify');
     });
 
 // NEXUS Academic Lifecycle
-\Illuminate\Support\Facades\Route::middleware([
+Route::middleware([
     'web',
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin',
 ])->prefix('admin/academics/lifecycle')
     ->name('tenant.admin.academics.lifecycle')
-    ->controller(\App\Http\Controllers\Admin\AcademicLifecycleController::class)
+    ->controller(AcademicLifecycleController::class)
     ->group(function () {
-        \Illuminate\Support\Facades\Route::get('/', 'index')->name('');
-        \Illuminate\Support\Facades\Route::post('/promote', 'promote')->name('.promote');
-        \Illuminate\Support\Facades\Route::post('/transfer', 'transfer')->name('.transfer');
+        Route::get('/', 'index')->name('');
+        Route::post('/preview', 'preview')->name('.preview');
+        Route::post('/promote', 'promote')->name('.promote');
+        Route::post('/transfer', 'transfer')->name('.transfer');
     });
 
 // NEXUS Academic Reports and Analytics
-\Illuminate\Support\Facades\Route::middleware([
+Route::middleware([
     'web',
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,principal,hod,inspector',
 ])->prefix('admin/academics/reports')
     ->name('tenant.admin.academics.reports')
-    ->controller(\App\Http\Controllers\Admin\AcademicReportsController::class)
+    ->controller(AcademicReportsController::class)
     ->group(function () {
-        \Illuminate\Support\Facades\Route::get('/', 'index')->name('');
-        \Illuminate\Support\Facades\Route::get('/export', 'export')->name('.export');
+        Route::get('/', 'index')->name('');
+        Route::get('/export', 'export')->name('.export');
     });
 
 // NEXUS Class and Section Management
-\Illuminate\Support\Facades\Route::middleware([
+Route::middleware([
     'web',
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin',
 ])->prefix('admin/academics/classes')
     ->name('tenant.admin.academics.classes')
-    ->controller(\App\Http\Controllers\Admin\AcademicClassController::class)
+    ->controller(AcademicClassController::class)
     ->group(function () {
-        \Illuminate\Support\Facades\Route::get('/', 'index')->name('');
-        \Illuminate\Support\Facades\Route::post('/', 'store')->name('.store');
-        \Illuminate\Support\Facades\Route::put('/{classId}', 'update')->name('.update');
-        \Illuminate\Support\Facades\Route::post('/{classId}/students', 'addStudent')->name('.students.add');
-        \Illuminate\Support\Facades\Route::delete('/{classId}/students/{studentId}', 'removeStudent')->name('.students.remove');
+        Route::get('/', 'index')->name('');
+        Route::post('/', 'store')->name('.store');
+        Route::put('/{classId}', 'update')->name('.update');
+        Route::post('/{classId}/students', 'addStudent')->name('.students.add');
+        Route::delete('/{classId}/students/{studentId}', 'removeStudent')->name('.students.remove');
     });
-
 
 // Class-to-subject offering management
 Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin',
 ])->prefix('admin/academics/classes/{classId}/subjects')
-  ->name('tenant.admin.academics.classes.subjects.')
-  ->group(function () {
-      Route::get('/', [\App\Http\Controllers\Admin\AcademicClassOfferingController::class, 'index'])
-          ->name('index');
-      Route::post('/', [\App\Http\Controllers\Admin\AcademicClassOfferingController::class, 'store'])
-          ->name('store');
-      Route::delete('/{linkId}', [\App\Http\Controllers\Admin\AcademicClassOfferingController::class, 'destroy'])
-          ->name('destroy');
-  });
-
+    ->name('tenant.admin.academics.classes.subjects.')
+    ->group(function () {
+        Route::get('/', [AcademicClassOfferingController::class, 'index'])
+            ->name('index');
+        Route::post('/', [AcademicClassOfferingController::class, 'store'])
+            ->name('store');
+        Route::post('/{offeringId}/assign-teacher', [AcademicClassOfferingController::class, 'assignTeacher'])
+            ->name('assign-teacher');
+        Route::delete('/{offeringId}/teachers/{teacherId}', [AcademicClassOfferingController::class, 'removeTeacher'])
+            ->name('remove-teacher');
+        Route::post('/{offeringId}/syllabus', [AcademicClassOfferingController::class, 'updateSyllabus'])
+            ->name('syllabus.update');
+        Route::get('/{offeringId}/syllabus/download', [AcademicClassOfferingController::class, 'downloadSyllabus'])
+            ->name('syllabus.download');
+        Route::delete('/{linkId}', [AcademicClassOfferingController::class, 'destroy'])
+            ->name('destroy');
+    });
 
 // Class-linked attendance: shares existing attendance sessions and records.
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin',
 ])->prefix('admin/academics/classes/{classId}/attendance')
-  ->name('tenant.admin.academics.classes.attendance.')
-  ->group(function () {
-      \Illuminate\Support\Facades\Route::get('/', [
-          \App\Http\Controllers\Admin\AcademicClassAttendanceController::class, 'index',
-      ])->name('index');
+    ->name('tenant.admin.academics.classes.attendance.')
+    ->group(function () {
+        Route::get('/', [
+            AcademicClassAttendanceController::class, 'index',
+        ])->name('index');
 
-      \Illuminate\Support\Facades\Route::post('/', [
-          \App\Http\Controllers\Admin\AcademicClassAttendanceController::class, 'store',
-      ])->name('store');
+        Route::post('/', [
+            AcademicClassAttendanceController::class, 'store',
+        ])->name('store');
 
-      \Illuminate\Support\Facades\Route::get('/sessions/{sessionId}/print', [
-          \App\Http\Controllers\Admin\AcademicClassAttendanceController::class, 'printRegister',
-      ])->name('print');
-  });
+        Route::get('/sessions/{sessionId}/print', [
+            AcademicClassAttendanceController::class, 'printRegister',
+        ])->name('print');
+    });
 
 // College-wide attendance analytics and reporting.
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,principal,hod,inspector',
 ])->prefix('admin/attendance/analytics')
-  ->name('tenant.admin.attendance.analytics.')
-  ->group(function () {
-      \Illuminate\Support\Facades\Route::get('/', [
-          \App\Http\Controllers\Admin\AttendanceAnalyticsController::class, 'index',
-      ])->name('index');
+    ->name('tenant.admin.attendance.analytics.')
+    ->group(function () {
+        Route::get('/', [
+            AttendanceAnalyticsController::class, 'index',
+        ])->name('index');
 
-      \Illuminate\Support\Facades\Route::get('/export', [
-          \App\Http\Controllers\Admin\AttendanceAnalyticsController::class, 'export',
-      ])->name('export');
-  });
-
+        Route::get('/export', [
+            AttendanceAnalyticsController::class, 'export',
+        ])->name('export');
+    });
 
 // Individual student attendance history and printable reports.
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,principal,hod,inspector',
 ])->prefix('admin/attendance/analytics')
-  ->name('tenant.admin.attendance.analytics.')
-  ->group(function () {
-      \Illuminate\Support\Facades\Route::get('/students/{studentId}', [
-          \App\Http\Controllers\Admin\AttendanceAnalyticsController::class, 'student',
-      ])->name('student');
+    ->name('tenant.admin.attendance.analytics.')
+    ->group(function () {
+        Route::get('/students/{studentId}', [
+            AttendanceAnalyticsController::class, 'student',
+        ])->name('student');
 
-      \Illuminate\Support\Facades\Route::get('/print', [
-          \App\Http\Controllers\Admin\AttendanceAnalyticsController::class, 'print',
-      ])->name('print');
-  });
-
+        Route::get('/print', [
+            AttendanceAnalyticsController::class, 'print',
+        ])->name('print');
+    });
 
 // NEXUS: Student section transfers
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin',
 ])->group(function () {
-    \Illuminate\Support\Facades\Route::get(
+    Route::get(
         '/admin/academics/section-transfers',
-        [\App\Http\Controllers\Admin\SectionTransferController::class, 'index']
+        [SectionTransferController::class, 'index']
     )->name('tenant.admin.academics.section-transfers.index');
 
-    \Illuminate\Support\Facades\Route::post(
+    Route::post(
         '/admin/academics/section-transfers',
-        [\App\Http\Controllers\Admin\SectionTransferController::class, 'store']
+        [SectionTransferController::class, 'store']
     )->name('tenant.admin.academics.section-transfers.store');
 });
 
-
 // NEXUS: Academic class roster management
-\Illuminate\Support\Facades\Route::middleware([
-    \App\Http\Middleware\ResolveTenant::class,
-    \App\Http\Middleware\EnsureTenantAuthenticated::class,
-    \App\Http\Middleware\EnsureTenantRole::class . ':college_admin',
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin',
 ])->group(function () {
-    \Illuminate\Support\Facades\Route::get(
+    Route::get(
         '/admin/academics/rosters',
-        [\App\Http\Controllers\Admin\AcademicRosterController::class, 'index']
+        [AcademicRosterController::class, 'index']
     )->name('tenant.admin.academics.rosters.index');
 
-    \Illuminate\Support\Facades\Route::post(
+    Route::post(
         '/admin/academics/rosters',
-        [\App\Http\Controllers\Admin\AcademicRosterController::class, 'store']
+        [AcademicRosterController::class, 'store']
     )->name('tenant.admin.academics.rosters.store');
 
-    \Illuminate\Support\Facades\Route::delete(
+    Route::delete(
         '/admin/academics/rosters/{membership}',
-        [\App\Http\Controllers\Admin\AcademicRosterController::class, 'destroy']
+        [AcademicRosterController::class, 'destroy']
     )->name('tenant.admin.academics.rosters.destroy');
 
-    \Illuminate\Support\Facades\Route::get(
+    Route::get(
         '/admin/academics/rosters/print',
-        [\App\Http\Controllers\Admin\AcademicRosterController::class, 'print']
+        [AcademicRosterController::class, 'print']
     )->name('tenant.admin.academics.rosters.print');
 });

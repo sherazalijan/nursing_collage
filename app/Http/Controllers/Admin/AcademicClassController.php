@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -61,6 +62,16 @@ class AcademicClassController extends Controller
 
         $cohorts = $db->table('cohorts')->where('status', 'active')->orderBy('name')->get();
 
+        $teachers = $db->table('users as u')
+            ->join('user_roles as ur', 'ur.user_id', '=', 'u.id')
+            ->join('roles as r', 'r.id', '=', 'ur.role_id')
+            ->whereIn('r.slug', ['teacher', 'clinical_instructor'])
+            ->where('u.status', 'active')
+            ->select('u.id', 'u.name', 'u.username')
+            ->distinct()
+            ->orderBy('u.name')
+            ->get();
+
         $selectedClass = null;
         $roster = collect();
 
@@ -79,7 +90,6 @@ class AcademicClassController extends Controller
                         'm.status as membership_status',
                         'st.id as student_id',
                         'st.admission_number',
-                        'st.student_number',
                         'u.name',
                         'u.email',
                         'u.phone'
@@ -91,7 +101,7 @@ class AcademicClassController extends Controller
 
         $availableStudents = $db->table('students as st')
             ->leftJoin('users as u', 'u.id', '=', 'st.user_id')
-            ->select('st.id', 'st.admission_number', 'st.student_number', 'u.name', 'u.email')
+            ->select('st.id', 'st.admission_number', 'u.name', 'u.email')
             ->where(function ($q) {
                 $q->whereNull('st.academic_status')
                     ->orWhere('st.academic_status', 'active');
@@ -101,7 +111,7 @@ class AcademicClassController extends Controller
             ->get();
 
         return view('admin.academics.classes', compact(
-            'classes', 'programs', 'terms', 'cohorts',
+            'classes', 'programs', 'terms', 'cohorts', 'teachers',
             'selectedClass', 'roster', 'availableStudents'
         ));
     }
@@ -117,21 +127,22 @@ class AcademicClassController extends Controller
             'section' => ['required', 'string', 'max:30'],
             'capacity' => ['nullable', 'integer', 'min:1', 'max:5000'],
             'room_label' => ['nullable', 'string', 'max:100'],
+            'class_teacher_user_id' => ['nullable', 'integer', 'exists:tenant.users,id'],
         ]);
 
         $db = $this->db();
         $term = $db->table('academic_terms')->where('id', $data['academic_term_id'])->first();
 
-        if (!$term || (int) $term->program_id !== (int) $data['program_id']) {
+        if (! $term || (int) $term->program_id !== (int) $data['program_id']) {
             throw ValidationException::withMessages([
                 'academic_term_id' => 'The selected semester does not belong to this program.',
             ]);
         }
 
-        if (!empty($data['cohort_id'])) {
+        if (! empty($data['cohort_id'])) {
             $cohort = $db->table('cohorts')->where('id', $data['cohort_id'])->first();
 
-            if (!$cohort || (int) $cohort->program_id !== (int) $data['program_id']) {
+            if (! $cohort || (int) $cohort->program_id !== (int) $data['program_id']) {
                 throw ValidationException::withMessages([
                     'cohort_id' => 'The selected cohort must belong to the selected program.',
                 ]);
@@ -141,7 +152,7 @@ class AcademicClassController extends Controller
         $id = $db->table('academic_classes')->insertGetId([
             ...$data,
             'status' => 'active',
-            'created_by' => auth()->id(),
+            'created_by' => Auth::guard('tenant')->id(),
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -161,6 +172,7 @@ class AcademicClassController extends Controller
             'section' => ['required', 'string', 'max:30'],
             'capacity' => ['nullable', 'integer', 'min:1', 'max:5000'],
             'room_label' => ['nullable', 'string', 'max:100'],
+            'class_teacher_user_id' => ['nullable', 'integer', 'exists:tenant.users,id'],
             'status' => ['required', 'in:active,inactive,completed'],
         ]);
 
@@ -226,7 +238,7 @@ class AcademicClassController extends Controller
                 'student_id' => $student->id,
                 'joined_on' => now()->toDateString(),
                 'status' => 'active',
-                'added_by' => auth()->id(),
+                'added_by' => Auth::guard('tenant')->id(),
                 'remarks' => $data['remarks'] ?? null,
                 'created_at' => now(),
                 'updated_at' => now(),

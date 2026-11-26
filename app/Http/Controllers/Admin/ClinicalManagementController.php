@@ -3,26 +3,24 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\AttendanceSession;
+use App\Models\ClinicalAttendanceRecord;
+use App\Models\ClinicalCompetency;
+use App\Models\ClinicalLogEntry;
 use App\Models\ClinicalRotation;
 use App\Models\ClinicalRotationSession;
-use App\Models\ClinicalLogEntry;
-use App\Models\ClinicalCompetency;
-use App\Models\StudentCompetencyAssessment;
-use App\Models\CourseOffering;
 use App\Models\Cohort;
+use App\Models\CourseOffering;
+use App\Models\HospitalPreceptor;
 use App\Models\HospitalSite;
 use App\Models\HospitalWard;
-use App\Models\HospitalPreceptor;
 use App\Models\Student;
+use App\Models\StudentCompetencyAssessment;
 use App\Models\StudentEnrollment;
 use App\Models\TenantUser;
-use App\Models\ClinicalAttendanceRecord;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 
 class ClinicalManagementController extends Controller
 {
@@ -30,8 +28,8 @@ class ClinicalManagementController extends Controller
     {
         $user = Auth::guard('tenant')->user();
 
-        // College administrators retain the full college-wide dashboard.
-        if ($user->hasRole('college_admin')) {
+        // College administrators and clinical/hospital coordinators manage college-wide placements.
+        if ($user->hasRole('college_admin') || $user->hasRole('hospital_coordinator')) {
             return view('admin.clinical.index', [
                 'sites' => HospitalSite::with('wards')->orderBy('name')->get(),
                 'wards' => HospitalWard::with('site')->orderBy('name')->get(),
@@ -75,8 +73,7 @@ class ClinicalManagementController extends Controller
             'cohort',
             'offering.subject',
             'students.user',
-            'sessions' => fn ($query) =>
-                $query->where('instructor_user_id', $user->id),
+            'sessions' => fn ($query) => $query->where('instructor_user_id', $user->id),
         ])
             ->whereIn('id', $rotationIds)
             ->latest()
@@ -185,7 +182,7 @@ class ClinicalManagementController extends Controller
             'registration_number' => ['nullable', 'string', 'max:100'],
         ]);
 
-        if (!empty($data['hospital_ward_id'])) {
+        if (! empty($data['hospital_ward_id'])) {
             $ward = HospitalWard::findOrFail($data['hospital_ward_id']);
             if ((int) $ward->hospital_site_id !== (int) $data['hospital_site_id']) {
                 throw ValidationException::withMessages([
@@ -262,7 +259,7 @@ class ClinicalManagementController extends Controller
             )->where('academic_term_id', $offering->academic_term_id)
                 ->where('status', 'enrolled')->exists();
 
-            if (!$enrolled) {
+            if (! $enrolled) {
                 throw ValidationException::withMessages([
                     'student_ids' => "Student {$student->user->name} is not enrolled in this academic term.",
                 ]);
@@ -333,21 +330,21 @@ class ClinicalManagementController extends Controller
             ]);
         }
 
-        if (!empty($data['instructor_user_id'])) {
+        if (! empty($data['instructor_user_id'])) {
             $instructor = TenantUser::whereKey($data['instructor_user_id'])
                 ->where('status', 'active')
                 ->whereHas('roles', fn ($q) => $q->whereIn('slug', [
                     'teacher', 'clinical_instructor',
                 ]))->first();
 
-            if (!$instructor) {
+            if (! $instructor) {
                 throw ValidationException::withMessages([
                     'instructor_user_id' => 'Select a valid clinical instructor.',
                 ]);
             }
         }
 
-        if (!empty($data['preceptor_id'])) {
+        if (! empty($data['preceptor_id'])) {
             $preceptor = HospitalPreceptor::findOrFail($data['preceptor_id']);
             if ((int) $preceptor->hospital_site_id !== (int) $rotation->hospital_site_id) {
                 throw ValidationException::withMessages([
@@ -364,9 +361,8 @@ class ClinicalManagementController extends Controller
                 $q->where(function ($inner) use ($rotation, $data) {
                     $inner->where('hospital_ward_id', $rotation->hospital_ward_id);
 
-                    if (!empty($data['instructor_user_id'])) {
-                        $inner->orWhereHas('sessions', fn ($s) =>
-                            $s->where('instructor_user_id', $data['instructor_user_id'])
+                    if (! empty($data['instructor_user_id'])) {
+                        $inner->orWhereHas('sessions', fn ($s) => $s->where('instructor_user_id', $data['instructor_user_id'])
                         );
                     }
                 });
@@ -564,9 +560,9 @@ class ClinicalManagementController extends Controller
         $user = Auth::guard('tenant')->user();
 
         abort_unless(
-            $user && $user->hasRole('college_admin'),
+            $user && ($user->hasRole('college_admin') || $user->hasRole('hospital_coordinator')),
             403,
-            'Only a college administrator can manage clinical infrastructure.'
+            'Only a college administrator or hospital coordinator can manage clinical infrastructure.'
         );
     }
 
@@ -574,7 +570,7 @@ class ClinicalManagementController extends Controller
     {
         $user = Auth::guard('tenant')->user();
 
-        if ($user && $user->hasRole('college_admin')) {
+        if ($user && ($user->hasRole('college_admin') || $user->hasRole('hospital_coordinator'))) {
             return;
         }
 
@@ -601,7 +597,7 @@ class ClinicalManagementController extends Controller
     {
         $user = Auth::guard('tenant')->user();
 
-        if ($user && $user->hasRole('college_admin')) {
+        if ($user && ($user->hasRole('college_admin') || $user->hasRole('hospital_coordinator'))) {
             return;
         }
 
@@ -613,5 +609,4 @@ class ClinicalManagementController extends Controller
             'You are not assigned to this clinical session.'
         );
     }
-
 }

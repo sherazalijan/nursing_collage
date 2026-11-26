@@ -84,11 +84,11 @@ class StudentAttendanceController extends Controller
         }
 
         $start = Carbon::parse(
-            $session->attendance_date->format('Y-m-d') . ' ' . $session->starts_at
+            $session->attendance_date->format('Y-m-d').' '.$session->starts_at
         );
 
         $end = Carbon::parse(
-            $session->attendance_date->format('Y-m-d') . ' ' . $session->ends_at
+            $session->attendance_date->format('Y-m-d').' '.$session->ends_at
         );
 
         abort_if(
@@ -131,7 +131,7 @@ class StudentAttendanceController extends Controller
         $records = AttendanceRecord::with([
             'session.offering.subject',
         ])->where('student_id', $student->id)
-          ->latest()->paginate(30);
+            ->latest()->paginate(30);
 
         return view('portal.attendance.history', compact('student', 'records'));
     }
@@ -154,17 +154,29 @@ class StudentAttendanceController extends Controller
         AttendanceSession $session,
         Student $student
     ): void {
+        if ($session->academic_class_id) {
+            $enrolledInClass = DB::connection('tenant')
+                ->table('academic_class_memberships')
+                ->where('academic_class_id', $session->academic_class_id)
+                ->where('student_id', $student->id)
+                ->where('status', 'active')
+                ->exists();
+
+            abort_unless($enrolledInClass, 403, 'You are not enrolled in this class.');
+
+            return;
+        }
+
         $query = StudentEnrollment::where(
             'academic_term_id',
             $session->offering->academic_term_id
         )->where('student_id', $student->id)
-         ->where('status', 'enrolled');
+            ->where('status', 'enrolled');
 
         $cohortId = $session->cohort_id ?? $session->offering->cohort_id;
 
         if ($cohortId) {
-            $query->whereHas('student', fn ($q) =>
-                $q->where('cohort_id', $cohortId)
+            $query->whereHas('student', fn ($q) => $q->where('cohort_id', $cohortId)
             );
         }
 

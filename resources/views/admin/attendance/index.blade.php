@@ -18,7 +18,13 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;bor
 </style>
 </head>
 <body>
-<header><strong>NEXUS — Attendance Management</strong> <a href="{{ route('tenant.dashboard') }}" style="color:white">Dashboard</a></header>
+<header>
+    <strong>NEXUS — Attendance Management</strong>
+    &nbsp; <a href="{{ route('tenant.dashboard') }}" style="color:white">Dashboard</a>
+    @if(auth('tenant')->user()?->hasRole('college_admin'))
+        &nbsp; · &nbsp; <a href="{{ route('tenant.admin.attendance.analytics.index') }}" style="color:white">Attendance Analytics</a>
+    @endif
+</header>
 <main>
 <h1>Attendance Management</h1>
 @if(session('status'))<p class="notice">{{ session('status') }}</p>@endif

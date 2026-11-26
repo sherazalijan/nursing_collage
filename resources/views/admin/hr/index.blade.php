@@ -20,10 +20,10 @@
     </style>
 </head>
 <body>
-<header><strong>NEXUS — Human Resources</strong> &nbsp; <a href="{{ route('tenant.dashboard') }}" style="color:white">Dashboard</a></header>
+<header><strong>NEXUS — Human Resources</strong> &nbsp; <a href="{{ route('tenant.dashboard') }}" style="color:white">Dashboard</a> &nbsp; | &nbsp; <a href="{{ route('tenant.hr.payroll') }}" style="color:white">Payroll Management</a></header>
 <main>
     <h1>HR and Staff Management</h1>
-    <p class="muted">Staff records, attendance and leave approvals.</p>
+    <p class="muted">Staff records, attendance, leave approvals and payroll.</p>
 
     @if(session('status'))<div class="notice">{{ session('status') }}</div>@endif
     @if($errors->any())<div class="notice error">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
@@ -54,6 +54,9 @@
                 </select></div>
                 <div><label>Joining date</label><input type="date" name="joining_date"></div>
                 <div><label>Emergency contact</label><input name="emergency_contact"></div>
+                <div><label>Basic salary</label><input type="number" step="0.01" min="0" name="basic_salary" placeholder="0.00"></div>
+                <div><label>Monthly allowances</label><input type="number" step="0.01" min="0" name="allowances" placeholder="0.00"></div>
+                <div><label>Fixed deductions</label><input type="number" step="0.01" min="0" name="deductions" placeholder="0.00"></div>
             </div>
             <p><button>Create staff profile</button></p>
         </form>
@@ -62,7 +65,7 @@
     <section class="card">
         <h2>Staff directory ({{ $staff->count() }})</h2>
         <div class="scroll"><table>
-            <tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Department</th><th>Employment</th><th>Status</th></tr>
+            <tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Department</th><th>Employment</th><th>Basic Salary</th><th>Status</th></tr>
             @forelse($staff as $person)
                 <tr>
                     <td>{{ $person->employee_number }}</td>
@@ -70,10 +73,11 @@
                     <td>{{ $person->designation ?? '—' }}</td>
                     <td>{{ $person->department?->name ?? '—' }}</td>
                     <td>{{ str_replace('_',' ',$person->employment_type) }}</td>
+                    <td>{{ number_format((float) ($person->basic_salary ?? 0), 2) }}</td>
                     <td>{{ ucfirst($person->status) }}</td>
                 </tr>
             @empty
-                <tr><td colspan="6">No staff profiles created yet.</td></tr>
+                <tr><td colspan="7">No staff profiles created yet.</td></tr>
             @endforelse
         </table></div>
     </section>

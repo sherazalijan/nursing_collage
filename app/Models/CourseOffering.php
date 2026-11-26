@@ -12,6 +12,7 @@ class CourseOffering extends Model
         'offering_code', 'academic_term_id', 'subject_id',
         'cohort_id', 'section', 'capacity', 'status',
         'assessment_mode',
+        'syllabus_summary', 'syllabus_file_path', 'syllabus_file_name',
     ];
 
     public function term()

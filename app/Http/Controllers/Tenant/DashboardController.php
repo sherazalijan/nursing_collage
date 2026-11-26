@@ -20,10 +20,10 @@ class DashboardController extends Controller
         $roleMetrics = $this->roleMetrics($user, $roles);
 
         $monthly = $isAdmin ? $this->monthlyCollections() : [];
-        $maxMonthly = max(
+        $maxMonthly = max([
             1,
-            ...array_map(fn ($row) => abs($row['amount']), $monthly)
-        );
+            ...array_map(fn ($row) => abs($row['amount']), $monthly),
+        ]);
 
         return view('tenant.dashboard', [
             'college' => $request->attributes->get('tenant'),
@@ -47,7 +47,7 @@ class DashboardController extends Controller
 
     private function countRows(string $table, array $filters = []): int
     {
-        if (!$this->hasTable($table)) {
+        if (! $this->hasTable($table)) {
             return 0;
         }
 
@@ -181,22 +181,22 @@ class DashboardController extends Controller
             ],
             [
                 'label' => 'Net fee collections',
-                'value' => 'PKR ' . number_format(max(0, $gross - $refunds), 0),
+                'value' => 'PKR '.number_format(max(0, $gross - $refunds), 0),
                 'detail' => 'Posted receipts less approved refunds',
                 'icon' => '💰',
                 'tone' => 'green',
             ],
             [
                 'label' => 'Outstanding fees',
-                'value' => 'PKR ' . number_format($outstanding, 0),
+                'value' => 'PKR '.number_format($outstanding, 0),
                 'detail' => 'Remaining invoice balances',
                 'icon' => '🧾',
                 'tone' => 'orange',
             ],
             [
                 'label' => "Today's attendance",
-                'value' => $attendanceRate . '%',
-                'detail' => $attendanceTotal . ' attendance records',
+                'value' => $attendanceRate.'%',
+                'detail' => $attendanceTotal.' attendance records',
                 'icon' => '📋',
                 'tone' => 'blue',
             ],
@@ -246,7 +246,7 @@ class DashboardController extends Controller
 
     private function overdueLoans(): int
     {
-        if (!$this->hasTable('library_loans')) {
+        if (! $this->hasTable('library_loans')) {
             return 0;
         }
 
@@ -380,6 +380,38 @@ class DashboardController extends Controller
             ];
         }
 
+        if (in_array('hospital_coordinator', $roles, true)) {
+            $items[] = [
+                'label' => 'Active clinical rotations',
+                'value' => $this->countRows('clinical_rotations', [
+                    'status' => 'active',
+                ]),
+                'icon' => '🏥',
+            ];
+            $items[] = [
+                'label' => 'Partner hospitals',
+                'value' => $this->countRows('hospital_sites'),
+                'icon' => '🏨',
+            ];
+        }
+
+        if (in_array('examination_controller', $roles, true)) {
+            $items[] = [
+                'label' => 'Awaiting approval',
+                'value' => $this->countRows('course_results', [
+                    'status' => 'submitted',
+                ]),
+                'icon' => '📝',
+            ];
+            $items[] = [
+                'label' => 'Ready to publish',
+                'value' => $this->countRows('course_results', [
+                    'status' => 'approved',
+                ]),
+                'icon' => '🏆',
+            ];
+        }
+
         if (in_array('accountant', $roles, true)) {
             $metrics = $this->collegeMetrics();
             foreach (array_slice($metrics, 3, 2) as $metric) {
@@ -413,6 +445,29 @@ class DashboardController extends Controller
                 'label' => 'Overdue loans',
                 'value' => $this->overdueLoans(),
                 'icon' => '⏰',
+            ];
+        }
+
+        if (in_array('principal', $roles, true) || in_array('hod', $roles, true) || in_array('inspector', $roles, true)) {
+            $items[] = [
+                'label' => 'Active students',
+                'value' => $this->countRows('students', ['academic_status' => 'active']),
+                'icon' => '🎓',
+            ];
+            $items[] = [
+                'label' => 'Academic programs',
+                'value' => $this->countRows('programs'),
+                'icon' => '📚',
+            ];
+            $items[] = [
+                'label' => 'Published results',
+                'value' => $this->countRows('course_results', ['status' => 'published']),
+                'icon' => '🏆',
+            ];
+            $items[] = [
+                'label' => 'Departments',
+                'value' => $this->countRows('departments'),
+                'icon' => '🏛️',
             ];
         }
 
