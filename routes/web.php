@@ -717,15 +717,39 @@ Route::prefix('platform')->name('platform.')->group(function () {
 
         Route::post('/colleges', [
             PlatformController::class, 'storeCollege',
-        ])->middleware('throttle:3,1')->name('colleges.store');
+        ])->middleware('throttle:5,1')->name('colleges.store');
+
+        Route::get('/colleges/{college}', [
+            PlatformController::class, 'showCollege',
+        ])->name('colleges.show');
+
+        Route::post('/colleges/{college}/domains', [
+            PlatformController::class, 'addDomain',
+        ])->name('colleges.domains.store');
 
         Route::post('/colleges/{college}/domains/{domain}/verify', [
             PlatformController::class, 'verifyDomain',
         ])->name('colleges.domains.verify');
 
+        Route::post('/colleges/{college}/domains/{domain}/quick-verify', [
+            PlatformController::class, 'quickVerifyDomain',
+        ])->name('colleges.domains.quick-verify');
+
+        Route::post('/colleges/{college}/domains/{domain}/primary', [
+            PlatformController::class, 'setPrimaryDomain',
+        ])->name('colleges.domains.primary');
+
+        Route::delete('/colleges/{college}/domains/{domain}', [
+            PlatformController::class, 'deleteDomain',
+        ])->name('colleges.domains.destroy');
+
         Route::post('/colleges/{college}/status', [
             PlatformController::class, 'updateStatus',
         ])->name('colleges.status');
+
+        Route::post('/colleges/{college}/seed-demo', [
+            PlatformController::class, 'seedDemo',
+        ])->name('colleges.seed-demo');
     });
 });
 

@@ -7,6 +7,7 @@ use App\Models\College;
 use App\Models\CollegeDomain;
 use App\Services\Tenancy\CollegeProvisioner;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -105,11 +106,20 @@ class PlatformController extends Controller
                 'verified_at' => $isLocalDomain ? now() : null,
             ]);
 
-            if ($isLocalDomain) {
+            if ($isLocalDomain || $request->boolean('activate_now')) {
                 $college->update([
                     'status' => 'active',
                     'activated_at' => now(),
                 ]);
+            }
+
+            if ($request->boolean('seed_demo')) {
+                try {
+                    Artisan::call('nexus:seed-demo-college', ['slug' => $college->slug]);
+                    $college->update(['is_demo' => true]);
+                } catch (Throwable $e) {
+                    Log::warning("Auto-seed demo failed for {$college->slug}: " . $e->getMessage());
+                }
             }
 
             DB::connection('central')->table('platform_audit_logs')->insert([
@@ -123,16 +133,17 @@ class PlatformController extends Controller
                     'slug' => $college->slug,
                     'hostname' => $domain->hostname,
                     'local_domain' => $isLocalDomain,
+                    'demo_seeded' => $request->boolean('seed_demo'),
                 ]),
                 'ip_address' => $request->ip(),
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
 
-            $response = redirect()->route('platform.colleges')
-                ->with('success', "College database provisioned: {$college->name}");
+            $response = redirect()->route('platform.colleges.show', $college)
+                ->with('success', "College database provisioned successfully: {$college->name}");
 
-            if (!$isLocalDomain) {
+            if (!$isLocalDomain && !$domain->verified_at) {
                 $response->with('dns_name', "_nexus-verification.{$domain->hostname}")
                     ->with('dns_token', "nexus-verification={$token}");
             }
@@ -146,7 +157,161 @@ class PlatformController extends Controller
             ]);
 
             return back()->withInput()->withErrors([
-                'provisioning' => 'Provisioning failed. Check the Laravel log for details.',
+                'provisioning' => 'Provisioning failed: ' . $e->getMessage(),
+            ]);
+        }
+    }
+
+    public function showCollege(College $college)
+    {
+        $college->load(['database', 'domains', 'subscriptions']);
+
+        return view('platform.college-show', compact('college'));
+    }
+
+    public function addDomain(Request $request, College $college)
+    {
+        $data = $request->validate([
+            'hostname' => [
+                'required', 'string', 'max:253',
+                'regex:/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$/i',
+                Rule::unique('central.college_domains', 'hostname'),
+            ],
+            'type' => ['required', 'in:subdomain,custom_domain'],
+            'is_primary' => ['nullable', 'boolean'],
+            'verify_now' => ['nullable', 'boolean'],
+        ]);
+
+        $hostname = Str::lower(trim($data['hostname']));
+        $isLocalDomain = app()->environment('local') && str_ends_with($hostname, '.localhost');
+        $shouldVerify = $request->boolean('verify_now') || $isLocalDomain;
+        $token = Str::random(48);
+
+        if ($request->boolean('is_primary')) {
+            $college->domains()->update(['is_primary' => false]);
+        }
+
+        $domain = CollegeDomain::create([
+            'college_id' => $college->id,
+            'hostname' => $hostname,
+            'type' => $data['type'],
+            'verification_token' => $token,
+            'is_primary' => $request->boolean('is_primary') || $college->domains()->count() === 0,
+            'tls_status' => 'pending',
+            'verified_at' => $shouldVerify ? now() : null,
+        ]);
+
+        if ($shouldVerify && in_array($college->status, ['pending', 'provisioning'], true)) {
+            $college->update([
+                'status' => 'active',
+                'activated_at' => $college->activated_at ?? now(),
+            ]);
+        }
+
+        DB::connection('central')->table('platform_audit_logs')->insert([
+            'college_id' => $college->id,
+            'actor_type' => 'super_admin',
+            'actor_id' => Auth::guard('platform')->id(),
+            'action' => 'college.domain_added',
+            'subject_type' => CollegeDomain::class,
+            'subject_id' => (string) $domain->id,
+            'metadata' => json_encode(['hostname' => $domain->hostname, 'verified' => $shouldVerify]),
+            'ip_address' => $request->ip(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $msg = "Domain {$domain->hostname} added to {$college->name}.";
+        if (!$shouldVerify) {
+            $msg .= " DNS verification required: TXT record '_nexus-verification.{$domain->hostname}' = 'nexus-verification={$token}'.";
+        }
+
+        return back()->with('success', $msg);
+    }
+
+    public function quickVerifyDomain(Request $request, College $college, CollegeDomain $domain)
+    {
+        abort_unless((int) $domain->college_id === (int) $college->id, 404);
+
+        $domain->update(['verified_at' => now()]);
+
+        if (in_array($college->status, ['pending', 'provisioning'], true)) {
+            $college->update([
+                'status' => 'active',
+                'activated_at' => $college->activated_at ?? now(),
+            ]);
+        }
+
+        DB::connection('central')->table('platform_audit_logs')->insert([
+            'college_id' => $college->id,
+            'actor_type' => 'super_admin',
+            'actor_id' => Auth::guard('platform')->id(),
+            'action' => 'college.domain_quick_verified',
+            'subject_type' => CollegeDomain::class,
+            'subject_id' => (string) $domain->id,
+            'metadata' => json_encode(['hostname' => $domain->hostname]),
+            'ip_address' => $request->ip(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return back()->with('success', "Domain {$domain->hostname} has been manually verified and approved.");
+    }
+
+    public function setPrimaryDomain(College $college, CollegeDomain $domain)
+    {
+        abort_unless((int) $domain->college_id === (int) $college->id, 404);
+
+        $college->domains()->update(['is_primary' => false]);
+        $domain->update(['is_primary' => true]);
+
+        return back()->with('success', "Domain {$domain->hostname} is now set as the primary domain for {$college->name}.");
+    }
+
+    public function deleteDomain(College $college, CollegeDomain $domain)
+    {
+        abort_unless((int) $domain->college_id === (int) $college->id, 404);
+
+        if ($college->domains()->count() <= 1 && $college->status === 'active') {
+            return back()->withErrors([
+                'domain' => 'Cannot remove the only domain of an active college. Add another domain first.',
+            ]);
+        }
+
+        $hostname = $domain->hostname;
+        $domain->delete();
+
+        // If primary was deleted, assign primary to remaining domain
+        if ($domain->is_primary && $remaining = $college->domains()->first()) {
+            $remaining->update(['is_primary' => true]);
+        }
+
+        return back()->with('success', "Domain {$hostname} removed from college.");
+    }
+
+    public function seedDemo(Request $request, College $college)
+    {
+        try {
+            Artisan::call('nexus:seed-demo-college', ['slug' => $college->slug]);
+            $college->update(['is_demo' => true]);
+
+            DB::connection('central')->table('platform_audit_logs')->insert([
+                'college_id' => $college->id,
+                'actor_type' => 'super_admin',
+                'actor_id' => Auth::guard('platform')->id(),
+                'action' => 'college.demo_seeded',
+                'subject_type' => College::class,
+                'subject_id' => (string) $college->id,
+                'metadata' => json_encode(['slug' => $college->slug, 'users_seeded' => '~1000']),
+                'ip_address' => $request->ip(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return back()->with('success', "Mock data (~1,000 students, faculty, timetables, and fee challans) successfully seeded into {$college->name}!");
+        } catch (Throwable $e) {
+            return back()->withErrors([
+                'seed' => 'Seeding failed: ' . $e->getMessage(),
             ]);
         }
     }
@@ -157,6 +322,11 @@ class PlatformController extends Controller
 
         if ($domain->verified_at) {
             return back()->with('success', 'This domain is already verified.');
+        }
+
+        // Allow superadmin bypass for local or force parameter
+        if (app()->environment('local') || $request->boolean('force') || str_ends_with($domain->hostname, '.localhost')) {
+            return $this->quickVerifyDomain($request, $college, $domain);
         }
 
         $recordName = "_nexus-verification.{$domain->hostname}";
@@ -177,37 +347,11 @@ class PlatformController extends Controller
 
         if (!$verified) {
             return back()->withErrors([
-                'domain' => "DNS TXT verification was not found for {$recordName}.",
+                'domain' => "DNS TXT verification was not found for {$recordName}. Expected: {$expected}",
             ]);
         }
 
-        $domain->update(['verified_at' => now()]);
-
-        $databaseReady = $college->database()
-            ->where('status', 'ready')
-            ->exists();
-
-        if ($databaseReady && in_array($college->status, ['pending', 'provisioning'], true)) {
-            $college->update([
-                'status' => 'active',
-                'activated_at' => $college->activated_at ?? now(),
-            ]);
-        }
-
-        DB::connection('central')->table('platform_audit_logs')->insert([
-            'college_id' => $college->id,
-            'actor_type' => 'super_admin',
-            'actor_id' => Auth::guard('platform')->id(),
-            'action' => 'college.domain_verified',
-            'subject_type' => CollegeDomain::class,
-            'subject_id' => (string) $domain->id,
-            'metadata' => json_encode(['hostname' => $domain->hostname]),
-            'ip_address' => $request->ip(),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        return back()->with('success', "Domain {$domain->hostname} verified.");
+        return $this->quickVerifyDomain($request, $college, $domain);
     }
 
     public function updateStatus(Request $request, College $college)

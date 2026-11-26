@@ -1,56 +1,94 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Create College | NEXUS Platform</title>
-    <style>
-        *{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:#172033;font-family:Arial,sans-serif}
-        .wrap{max-width:760px;margin:45px auto;padding:20px}.card{background:white;border:1px solid #e5e9f0;border-radius:14px;padding:30px}
-        h1{margin-top:0}.muted{color:#667085;line-height:1.6}.field{margin:20px 0}
-        label{display:block;font-weight:600;margin-bottom:8px}input{width:100%;padding:13px;border:1px solid #ccd3df;border-radius:8px;font-size:15px}
-        button,.link{display:inline-block;border:0;border-radius:8px;padding:12px 18px;background:#172033;color:white;text-decoration:none;font-weight:600;cursor:pointer}
-        .link{background:#e9edf3;color:#172033;margin-left:8px}.error{color:#b42318;margin-top:8px}.notice{background:#fff4e5;padding:12px;border-radius:8px;margin:15px 0}
-    </style>
-</head>
-<body>
-<div class="wrap">
+@extends('layouts.platform')
+
+@section('title', 'Provision New College | NEXUS SuperAdmin')
+
+@section('content')
+<div style="max-width:780px; margin:0 auto;">
+    <div style="margin-bottom:20px;">
+        <a href="{{ route('platform.colleges') }}" class="muted" style="font-size:13px;">← Back to College Registry</a>
+        <h1 style="font-size:24px; font-weight:800; color:var(--ink); margin:6px 0 4px 0;">Provision a New College Tenant</h1>
+        <p class="muted" style="margin:0;">
+            This automatically provisions a separate, isolated PostgreSQL database and restricted database role for the institution.
+        </p>
+    </div>
+
     <div class="card">
-        <p class="muted">NEXUS PLATFORM / COLLEGE MANAGEMENT</p>
-        <h1>Provision a new college</h1>
-        <p class="muted">This creates a separate PostgreSQL database and restricted database role for the college.</p>
-
-        @if ($errors->any())
-            <div class="notice">
-                @foreach ($errors->all() as $error)
-                    <div class="error">{{ $error }}</div>
-                @endforeach
-            </div>
-        @endif
-
         <form method="POST" action="{{ route('platform.colleges.store') }}">
             @csrf
-            <div class="field">
-                <label for="name">College name</label>
-                <input id="name" name="name" value="{{ old('name') }}" required maxlength="255" placeholder="Swat Nursing College">
+
+            <div style="margin-bottom:18px;">
+                <label for="name" style="display:block; font-weight:700; margin-bottom:6px; font-size:13px;">College / Institution Name <span style="color:var(--red);">*</span></label>
+                <input id="name" name="name" value="{{ old('name') }}" required maxlength="255" placeholder="e.g. Peshawar Institute of Nursing Sciences" style="width:100%; padding:11px 14px; border:1px solid var(--line); border-radius:7px; font-size:13.5px; outline:none;" oninput="suggestSlug(this.value)">
             </div>
-            <div class="field">
-                <label for="slug">Unique college slug</label>
-                <input id="slug" name="slug" value="{{ old('slug') }}" required maxlength="80" placeholder="swat-nursing">
+
+            <div style="margin-bottom:18px;">
+                <label for="slug" style="display:block; font-weight:700; margin-bottom:6px; font-size:13px;">Unique Tenant Identifier (Slug) <span style="color:var(--red);">*</span></label>
+                <input id="slug" name="slug" value="{{ old('slug') }}" required maxlength="80" placeholder="e.g. peshawar-nursing" style="width:100%; padding:11px 14px; border:1px solid var(--line); border-radius:7px; font-size:13.5px; outline:none; font-family:monospace;">
+                <div class="muted" style="margin-top:4px; font-size:11.5px;">Lowercase letters, numbers, and hyphens only. Used internally for database role naming.</div>
             </div>
-            <div class="field">
-                <label for="email">College email (optional)</label>
-                <input id="email" type="email" name="email" value="{{ old('email') }}" placeholder="admin@example.com">
+
+            <div style="margin-bottom:18px;">
+                <label for="email" style="display:block; font-weight:700; margin-bottom:6px; font-size:13px;">Official Contact Email (Optional)</label>
+                <input id="email" type="email" name="email" value="{{ old('email') }}" placeholder="e.g. info@peshawarnursing.edu.pk" style="width:100%; padding:11px 14px; border:1px solid var(--line); border-radius:7px; font-size:13.5px; outline:none;">
             </div>
-            <div class="field">
-                <label for="hostname">College domain</label>
-                <input id="hostname" name="hostname" value="{{ old('hostname') }}" required maxlength="253" placeholder="swat-nursing.localhost">
-                <p class="muted">For local development, use a hostname ending in .localhost. Production domains require DNS TXT verification.</p>
+
+            <div style="margin-bottom:22px;">
+                <label for="hostname" style="display:block; font-weight:700; margin-bottom:6px; font-size:13px;">Initial College Domain / Hostname <span style="color:var(--red);">*</span></label>
+                <input id="hostname" name="hostname" value="{{ old('hostname') }}" required maxlength="253" placeholder="e.g. peshawar.localhost or portal.peshawarnursing.edu.pk" style="width:100%; padding:11px 14px; border:1px solid var(--line); border-radius:7px; font-size:13.5px; outline:none; font-family:monospace;">
+                <div class="muted" style="margin-top:4px; font-size:11.5px;">For local testing on your machine, use a hostname ending in <code>.localhost</code> (e.g. <code>peshawar.localhost</code>). Additional custom domains can be added later!</div>
             </div>
-            <button type="submit">Create college and database</button>
-            <a class="link" href="{{ route('platform.dashboard') }}">Cancel</a>
+
+            <!-- Pre-seeding and activation options -->
+            <div style="background:#f8fafc; border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:24px;">
+                <div style="font-weight:700; font-size:13px; color:var(--ink); margin-bottom:10px;">Setup & Onboarding Preferences</div>
+
+                <div style="margin-bottom:10px;">
+                    <label style="display:inline-flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; font-weight:600; color:var(--ink);">
+                        <input type="checkbox" name="seed_demo" value="1" style="width:auto;">
+                        ⚡ Pre-populate with comprehensive mock data (~1,000 students, 35 faculty, timetable, fee challans)
+                    </label>
+                    <div class="muted" style="margin-left:24px; font-size:11px;">Ideal for client demonstrations and training. Creates realistic clinical schedules, class rosters, and fee vouchers.</div>
+                </div>
+
+                <div>
+                    <label style="display:inline-flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; font-weight:600; color:var(--ink);">
+                        <input type="checkbox" name="activate_now" value="1" checked style="width:auto;">
+                        Approve and activate tenant access immediately
+                    </label>
+                </div>
+            </div>
+
+            <div style="display:flex; gap:12px; align-items:center;">
+                <button type="submit" class="btn" style="background:var(--blue); padding:11px 22px; font-size:14px; font-weight:700;">
+                    🚀 Provision College & Create Database
+                </button>
+                <a href="{{ route('platform.colleges') }}" class="btn gray" style="padding:11px 18px; font-size:14px;">
+                    Cancel
+                </a>
+            </div>
         </form>
     </div>
 </div>
-</body>
-</html>
+@endsection
+
+@push('scripts')
+<script>
+function suggestSlug(val) {
+    const slugInput = document.getElementById('slug');
+    const hostInput = document.getElementById('hostname');
+    if (!slugInput.value || slugInput.dataset.touched !== 'true') {
+        const slug = val.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        slugInput.value = slug;
+        if (!hostInput.value || hostInput.dataset.touched !== 'true') {
+            hostInput.value = slug ? (slug + '.localhost') : '';
+        }
+    }
+}
+document.getElementById('slug').addEventListener('input', function() {
+    this.dataset.touched = 'true';
+});
+document.getElementById('hostname').addEventListener('input', function() {
+    this.dataset.touched = 'true';
+});
+</script>
+@endpush
