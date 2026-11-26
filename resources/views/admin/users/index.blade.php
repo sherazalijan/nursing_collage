@@ -152,7 +152,22 @@
                             @endforeach
                         </td>
                         <td>{{ $user->student?->father_name ?? '—' }}</td>
-                        <td>{{ $user->phone ?? '—' }}</td>
+                        <td>
+                            @php
+                                $displayPhone = $user->phone ?: ($user->student?->father_phone ?: null);
+                                $cleanPhone = \App\Support\WhatsAppHelper::cleanPhone($displayPhone);
+                            @endphp
+                            @if($displayPhone)
+                                <span>{{ $displayPhone }}</span>
+                                @if($cleanPhone)
+                                    <br><a href="https://wa.me/{{ $cleanPhone }}" target="_blank" style="display:inline-flex; align-items:center; gap:2px; font-size:11px; color:#16a34a; font-weight:700; text-decoration:none;">
+                                        📲 WhatsApp
+                                    </a>
+                                @endif
+                            @else
+                                <span class="muted">—</span>
+                            @endif
+                        </td>
                         <td>{{ $user->student?->program_name ?? '—' }}</td>
                         <td>{{ $user->student?->cohort_name ?? '—' }}</td>
                         <td>{{ $user->student?->admission_number ?? '—' }}</td>

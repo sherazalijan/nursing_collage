@@ -83,12 +83,15 @@
                     </div>
                 </div>
 
-                <div style="display:flex; gap:8px; align-items:center;">
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                     <a href="{{ route('tenant.student.finance.challan', $invoice) }}" class="btn" style="background:#0f172a; padding:7px 12px; font-size:12px;">
                         🖨️ View / Print Challan
                     </a>
                     <a href="{{ route('tenant.student.finance.challan', ['invoice' => $invoice, 'pdf' => 1]) }}" class="btn" style="background:#2563eb; padding:7px 12px; font-size:12px;">
                         📥 Download PDF
+                    </a>
+                    <a href="{{ \App\Support\WhatsAppHelper::feeChallanLink($invoice, $layoutCollege->name ?? 'Demo Nursing College') }}" target="_blank" class="btn" style="background:#16a34a; padding:7px 12px; font-size:12px; color:#fff;">
+                        📲 WhatsApp
                     </a>
                 </div>
             </div>

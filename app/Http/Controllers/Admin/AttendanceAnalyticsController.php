@@ -43,13 +43,15 @@ class AttendanceAnalyticsController extends Controller
             ->select(
                 'st.id',
                 'st.admission_number',
-                'u.name as student_name'
+                'st.father_phone',
+                'u.name as student_name',
+                'u.phone as student_phone'
             )
             ->selectRaw('COUNT(ar.id) AS total_sessions')
             ->selectRaw("SUM(CASE WHEN ar.status IN ('present', 'late') THEN 1 ELSE 0 END) AS attended")
             ->selectRaw("SUM(CASE WHEN ar.status = 'absent' THEN 1 ELSE 0 END) AS absent")
             ->selectRaw("SUM(CASE WHEN ar.status = 'late' THEN 1 ELSE 0 END) AS late")
-            ->groupBy('st.id', 'st.admission_number', 'u.name')
+            ->groupBy('st.id', 'st.admission_number', 'st.father_phone', 'u.name', 'u.phone')
             ->orderBy('u.name');
     }
 

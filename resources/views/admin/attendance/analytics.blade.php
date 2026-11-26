@@ -210,9 +210,13 @@
         </div>
         <div class="table-wrap">
             <table>
-                <thead><tr><th>Admission No.</th><th>Student</th><th>Recorded Sessions</th><th>Attended</th><th>Absent</th><th>Late</th><th>Attendance</th></tr></thead>
+                <thead><tr><th>Admission No.</th><th>Student</th><th>Recorded Sessions</th><th>Attended</th><th>Absent</th><th>Late</th><th>Attendance</th><th>PNC Alert Action</th></tr></thead>
                 <tbody>
                 @forelse($lowAttendance as $student)
+                @php
+                    $waPhone = \App\Support\WhatsAppHelper::cleanPhone($student->father_phone ?: $student->student_phone);
+                    $waText = rawurlencode("Assalam-o-Alaikum,\nOfficial Attendance Alert from *Demo Nursing College* for *{$student->student_name}* (Admission: {$student->admission_number}).\n\n⚠️ *Current Attendance: {$student->attendance_rate}%*\nSessions Held: {$student->total_sessions} | Absences: {$student->absent}\n\n*Notice:* Minimum 75% attendance is compulsory under Pakistan Nursing & Midwifery Council (PNC) regulations to qualify for final board examinations.\nPlease ensure regular class attendance.");
+                @endphp
                     <tr>
                         <td>{{ $student->admission_number }}</td>
                         <td><strong><a style="color:#1d4ed8;text-decoration:none" href="{{ route('tenant.admin.attendance.analytics.student', ['studentId' => $student->id] + request()->query()) }}">{{ $student->student_name ?? 'Unnamed student' }}</a></strong></td>
@@ -221,9 +225,14 @@
                         <td>{{ $student->absent }}</td>
                         <td>{{ $student->late }}</td>
                         <td><span class="pill bad">{{ $student->attendance_rate }}%</span></td>
+                        <td>
+                            <a href="https://wa.me/{{ $waPhone }}?text={{ $waText }}" target="_blank" class="btn sm" style="background:#16a34a; padding:4px 8px; font-size:11px; text-decoration:none; color:#fff;" title="Send 1-Click WhatsApp PNC 75% Attendance Warning">
+                                📲 WhatsApp Alert
+                            </a>
+                        </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="empty">No students are below the selected threshold.</td></tr>
+                    <tr><td colspan="8" class="empty">No students are below the selected threshold.</td></tr>
                 @endforelse
                 </tbody>
             </table>

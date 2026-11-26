@@ -282,6 +282,7 @@
         <a href="{{ $isStudent ? route('tenant.student.finance') : route('tenant.finance.index') }}" class="btn-back">← Back to Fees</a>
         <a href="?pdf=1" class="btn-print" style="background:#0f172a;">📥 Download PDF</a>
         <button onclick="window.print()" class="btn-print">🖨️ Print Challan (3-Copy)</button>
+        <a href="{{ \App\Support\WhatsAppHelper::feeChallanLink($invoice, $college->name ?? 'Demo Nursing College') }}" target="_blank" class="btn-print" style="background:#16a34a;">📲 Share on WhatsApp</a>
     </div>
 </div>
 
