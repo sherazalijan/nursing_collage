@@ -72,7 +72,9 @@
 @php
     $layoutUser = $user ?? auth('tenant')->user();
     $layoutCollege = $college ?? request()->attributes->get('tenant');
-    $layoutRoles = $roles ?? ($layoutUser ? $layoutUser->roles()->pluck('slug')->all() : []);
+    $layoutRoles = (isset($roles) && is_array($roles) && !empty($roles) && is_string($roles[0] ?? null))
+        ? $roles
+        : ($layoutUser ? $layoutUser->roles()->pluck('slug')->all() : []);
     $hasRole = fn (string $role): bool => in_array($role, $layoutRoles, true);
     $isCollegeAdmin = $hasRole('college_admin');
     $isOversight = $hasRole('principal') || $hasRole('hod') || $hasRole('inspector');

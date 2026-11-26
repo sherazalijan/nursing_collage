@@ -76,14 +76,14 @@
 
         <section class="stats">
             @foreach($metrics as $metric)
-                <article class="stat">
+                <a href="{{ $metric['url'] ?? '#' }}" class="stat" style="text-decoration:none;color:inherit;display:block;transition:.15s">
                     <div class="stat-top">
                         <div class="stat-label">{{ $metric['label'] }}</div>
                         <div class="stat-icon {{ $metric['tone'] }}">{{ $metric['icon'] }}</div>
                     </div>
                     <div class="stat-value">{{ $metric['value'] }}</div>
                     <div class="stat-detail">{{ $metric['detail'] }}</div>
-                </article>
+                </a>
             @endforeach
         </section>
 

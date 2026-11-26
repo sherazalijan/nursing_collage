@@ -6,33 +6,79 @@ use App\Http\Controllers\Controller;
 use App\Models\ParentStudentLink;
 use App\Models\Student;
 use App\Models\TenantUser;
+use App\Services\Tenancy\ParentAccessService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class ParentAccessController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $totalStudents = Student::count();
+        $linkedCount = ParentStudentLink::where('status', 'approved')
+            ->distinct('student_id')
+            ->count('student_id');
+        $unlinkedCount = max(0, $totalStudents - $linkedCount);
+        $totalParents = TenantUser::whereHas(
+            'roles',
+            fn ($query) => $query->where('slug', 'parent')
+        )->count();
+
+        $query = ParentStudentLink::with([
+            'parent',
+            'student.user',
+            'student.identifiers',
+            'student.program',
+            'approver',
+        ]);
+
+        if ($search = trim((string) $request->query('search', ''))) {
+            $query->where(function ($q) use ($search) {
+                $q->whereHas('parent', function ($pq) use ($search) {
+                    $pq->where('name', 'ilike', "%{$search}%")
+                        ->orWhere('username', 'ilike', "%{$search}%")
+                        ->orWhere('phone', 'ilike', "%{$search}%");
+                })->orWhereHas('student.user', function ($sq) use ($search) {
+                    $sq->where('name', 'ilike', "%{$search}%")
+                        ->orWhere('username', 'ilike', "%{$search}%");
+                })->orWhereHas('student.identifiers', function ($iq) use ($search) {
+                    $iq->where('value', 'ilike', "%{$search}%");
+                });
+            });
+        }
+
+        if ($status = $request->query('status')) {
+            $query->where('status', $status);
+        }
+
+        $links = $query->latest()->paginate(25)->withQueryString();
+
         $parents = TenantUser::whereHas(
             'roles',
             fn ($query) => $query->where('slug', 'parent')
-        )->orderBy('name')->get();
+        )->orderBy('name')->take(100)->get();
 
         $students = Student::with(['user', 'identifiers'])
-            ->orderBy('id')->get();
-
-        $links = ParentStudentLink::with([
-            'parent',
-            'student.user',
-            'approver',
-        ])->latest()->get();
+            ->orderBy('id')->take(100)->get();
 
         return view('admin.parents.index', compact(
             'parents',
             'students',
-            'links'
+            'links',
+            'totalStudents',
+            'linkedCount',
+            'unlinkedCount',
+            'totalParents'
         ));
+    }
+
+    public function autoLinkAll(Request $request, ParentAccessService $service)
+    {
+        $approverId = auth('tenant')->id();
+        $count = $service->autoProvisionAllStudents($approverId);
+
+        return back()->with('status', "Automatic parent provisioning complete! {$count} student accounts were linked with approved parent portal access.");
     }
 
     public function store(Request $request)
@@ -57,8 +103,6 @@ class ParentAccessController extends Controller
                 ]);
             }
 
-            // A user who already has a student profile cannot be linked
-            // as their own parent account.
             if ($parent->student()->exists()) {
                 throw ValidationException::withMessages([
                     'parent_user_id' => 'A student account cannot also be used as the parent account.',

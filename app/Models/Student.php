@@ -78,4 +78,20 @@ class Student extends Model
             'clinical_rotation_id'
         )->withPivot(['assigned_at', 'status'])->withTimestamps();
     }
+
+    public function parentLinks()
+    {
+        return $this->hasMany(ParentStudentLink::class);
+    }
+
+    public function parents()
+    {
+        return $this->belongsToMany(
+            TenantUser::class,
+            'parent_student_links',
+            'student_id',
+            'parent_user_id'
+        )->withPivot(['relationship', 'status', 'approved_at'])->withTimestamps();
+    }
 }
+

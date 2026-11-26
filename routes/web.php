@@ -366,6 +366,10 @@ Route::middleware([
         [ParentAccessController::class, 'store']
     )->name('store');
 
+    Route::post('/auto-link',
+        [ParentAccessController::class, 'autoLinkAll']
+    )->name('auto-link');
+
     Route::post('/{link}/revoke',
         [ParentAccessController::class, 'revoke']
     )->name('revoke');

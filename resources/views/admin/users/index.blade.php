@@ -1,195 +1,331 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>User Management | NEXUS</title>
-    <style>
-        *{box-sizing:border-box}body{margin:0;background:#f4f5f7;color:#20242b;font-family:Arial,sans-serif}
-        header{background:#20242b;color:white;padding:20px 5%;display:flex;justify-content:space-between}
-        main{max-width:1200px;margin:35px auto;padding:0 20px}
-        .card{background:white;border:1px solid #e5e7eb;border-radius:12px;padding:24px;margin-bottom:25px}
-        h1{font-size:26px}h2{font-size:19px}.muted{color:#697386}
-        .grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
-        label{font-weight:600;font-size:13px;display:block;margin-bottom:7px}
-        input,select,textarea{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:7px;background:white}
-        button,.button{display:inline-block;padding:12px 18px;background:#20242b;color:white;border:0;border-radius:7px;cursor:pointer;text-decoration:none}
-        table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:13px 10px;border-bottom:1px solid #eee}
-        .success{background:#eef8f0;border:1px solid #b7dfc0;padding:16px;border-radius:8px;margin-bottom:20px;overflow-wrap:anywhere}
-        .error{color:#b42318}.tag{display:inline-block;background:#eef0f3;padding:5px 9px;border-radius:20px;font-size:12px;margin:2px}
-        .table-wrap{overflow-x:auto}
-        .filters{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:10px;margin:18px 0}
-        .filters button{height:43px}
-        .table-wrap table{min-width:1050px}
-        th{background:#f8fafc;color:#475467;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-        td{vertical-align:middle}
-        .status{display:inline-block;padding:5px 9px;border-radius:20px;background:#ecfdf3;color:#027a48;font-size:12px}
-        @media(max-width:850px){.filters{grid-template-columns:1fr 1fr}}
-        @media(max-width:650px){.grid{grid-template-columns:1fr}}
-    </style>
-</head>
-<body>
-<header>
-    <strong>NEXUS — {{ $college->name }}</strong>
-    <a href="{{ route('tenant.dashboard') }}" style="color:white">Dashboard</a>
-</header>
-<main>
-    <h1>Student and User Management</h1>
-    <p class="muted">Create student accounts directly from their admission information.</p>
-    <p><a class="button" href="{{ route('tenant.admin.users.import') }}">Bulk import admission records (CSV)</a></p>
+@extends('layouts.tenant')
+
+@section('title', 'Students & Users Directory | ' . ($college->name ?? 'NEXUS'))
+@section('crumb', 'Users & students directory')
+
+@push('styles')
+<style>
+    .page-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;margin-bottom:22px}
+    .page-title{font-size:22px;font-weight:800;color:#18283e;margin:0 0 5px}
+    .page-subtitle{font-size:12px;color:var(--muted);margin:0}
+    .head-actions{display:flex;gap:10px;align-items:center}
+    .stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}
+    .kpi-card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;text-decoration:none;color:inherit;transition:.15s;display:block;box-shadow:0 1px 3px rgba(0,0,0,.03)}
+    .kpi-card:hover{transform:translateY(-1px);border-color:#b9d2f5}
+    .kpi-label{font-size:11px;color:#6b7280;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+    .kpi-val{font-size:24px;font-weight:800;color:#111827;margin:6px 0 2px}
+    .kpi-sub{font-size:11px;color:#9ca3af}
+    .tab-bar{display:flex;gap:6px;border-bottom:1px solid var(--line);margin-bottom:18px;overflow-x:auto;padding-bottom:1px}
+    .tab-item{padding:9px 15px;font-size:12px;font-weight:700;color:#64748b;text-decoration:none;border-radius:6px 6px 0 0;white-space:nowrap}
+    .tab-item:hover{color:#1d4ed8;background:#f8fafc}
+    .tab-item.active{color:#1d4ed8;border-bottom:2px solid #2563eb;background:#eff6ff}
+    .filter-grid{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:10px;align-items:center;margin-bottom:16px}
+    .search-input{width:100%;padding:10px 14px;border:1px solid #d1d5db;border-radius:7px;font-size:13px;background:#fff}
+    .filter-select{width:100%;padding:10px 12px;border:1px solid #d1d5db;border-radius:7px;font-size:13px;background:#fff}
+    .roll-badge{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;background:#f1f5f9;color:#334155;padding:3px 7px;border-radius:5px;font-size:12px;font-weight:700}
+    .tag{display:inline-block;padding:3px 8px;border-radius:12px;font-size:11px;font-weight:700;margin:1px}
+    .tag-student{background:#eff6ff;color:#1d4ed8}
+    .tag-teacher{background:#f5f3ff;color:#6d28d9}
+    .tag-parent{background:#ecfdf5;color:#047857}
+    .tag-admin{background:#fffbeb;color:#b45309}
+    .wa-btn{display:inline-flex;align-items:center;gap:3px;color:#16a34a;font-weight:700;font-size:11px;text-decoration:none;margin-top:2px}
+    .wa-btn:hover{text-decoration:underline}
+    .create-card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:18px;margin-bottom:20px}
+    .form-grid{display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:12px;margin:14px 0}
+    .form-group label{font-size:11px;font-weight:700;display:block;margin-bottom:5px;color:#475569;text-transform:uppercase}
+    .form-group input, .form-group select, .form-group textarea{width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;background:#fff}
+    @media(max-width:900px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.filter-grid{grid-template-columns:1fr 1fr}}
+</style>
+@endpush
+
+@section('content')
+    <div class="page-head">
+        <div>
+            <h1 class="page-title">Students & Users Directory</h1>
+            <p class="page-subtitle">{{ $college->name ?? 'College' }} · {{ number_format($totalUserCount) }} total registered accounts across all roles</p>
+        </div>
+        <div class="head-actions">
+            <a href="{{ route('tenant.admin.users.import') }}" class="btn gray sm">⚡ Bulk Student Import (CSV)</a>
+            <button type="button" class="btn sm" onclick="document.getElementById('createSection').toggleAttribute('open')">➕ Add Account</button>
+        </div>
+    </div>
+
+    @if(session('status'))
+        <div class="notice" style="margin-bottom:18px">{{ session('status') }}</div>
+    @endif
 
     @if(session('temporary_password'))
-        <div class="success">
-            <strong>Student account created.</strong>
-            <p>Username / roll number: <strong>{{ session('created_username') }}</strong></p>
-            <p>Temporary password (show this to the student securely):</p>
-            <input id="temporaryPassword" readonly value="{{ session('temporary_password') }}">
-            <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('temporaryPassword').value)">Copy temporary password</button>
-            <p>The student must change this password immediately after their first login. Do not share it with anyone else.</p>
-        </div>
-    @elseif(session('activation_url'))
-        <div class="success">
-            <strong>Account created.</strong>
-            <p>Username: {{ session('created_username') }}</p>
-            <p>One-time activation link:</p>
-            <input id="activationLink" readonly value="{{ session('activation_url') }}">
-            <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('activationLink').value)">Copy activation link</button>
+        <div class="notice" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46;margin-bottom:18px">
+            <strong>✓ Account Created Successfully:</strong> Username <code>{{ session('created_username') }}</code><br>
+            Temporary Password: <strong style="font-size:14px">{{ session('temporary_password') }}</strong>
+            <small style="display:block;margin-top:4px">Give this password to the student/staff member securely. They will be prompted to change it upon first login.</small>
         </div>
     @endif
 
-    @if($errors->any())
-        <div class="error">
-            @foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach
-        </div>
-    @endif
+    <!-- KPI Summary Cards -->
+    <div class="stats-grid">
+        <a href="{{ route('tenant.admin.users.index', ['role' => 'student']) }}" class="kpi-card">
+            <div class="kpi-label">Registered Students</div>
+            <div class="kpi-val" style="color:#2563eb">{{ number_format($studentCount) }}</div>
+            <div class="kpi-sub">Enrolled nursing students</div>
+        </a>
+        <a href="{{ route('tenant.admin.users.index', ['role' => 'teacher']) }}" class="kpi-card">
+            <div class="kpi-label">Faculty & Staff</div>
+            <div class="kpi-val" style="color:#7c3aed">{{ number_format($staffCount) }}</div>
+            <div class="kpi-sub">Teachers & instructors</div>
+        </a>
+        <a href="{{ route('tenant.admin.parents.index') }}" class="kpi-card">
+            <div class="kpi-label">Parent Accounts</div>
+            <div class="kpi-val" style="color:#059669">{{ number_format($parentCount) }}</div>
+            <div class="kpi-sub">Auto-linked portal access ↗</div>
+        </a>
+        <a href="{{ route('tenant.admin.users.index') }}" class="kpi-card">
+            <div class="kpi-label">Total Users</div>
+            <div class="kpi-val">{{ number_format($totalUserCount) }}</div>
+            <div class="kpi-sub">All active college accounts</div>
+        </a>
+    </div>
 
-    <section class="card">
-        <h2>Create account from admission details</h2>
-        <form method="POST" action="{{ route('tenant.admin.users.store') }}">
+    <!-- Collapsible Account Creation Form -->
+    <details id="createSection" class="create-card" @if($errors->any()) open @endif>
+        <summary style="font-weight:700;font-size:13px;cursor:pointer;color:#334155">
+            ➕ Create New Student or Staff Account Manually
+        </summary>
+        <form method="POST" action="{{ route('tenant.admin.users.store') }}" style="margin-top:14px">
             @csrf
-            <div class="grid">
-                <div><label>Full student / staff name</label><input name="name" value="{{ old('name') }}" required></div>
-                <div>
-                    <label>Account role</label>
-                    <select name="role" id="role" required>
-                        <option value="">Choose role</option>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Full Name *</label>
+                    <input name="name" value="{{ old('name') }}" placeholder="e.g. Ayesha Khattak" required>
+                </div>
+                <div class="form-group">
+                    <label>Role *</label>
+                    <select name="role" id="userRole" required>
+                        <option value="">Choose role...</option>
                         @foreach($roles as $role)
-                            <option value="{{ $role->slug }}" @selected(old('role') === $role->slug)>{{ $role->name }}</option>
+                            <option value="{{ $role->slug }}" @selected(old('role', 'student') === $role->slug)>{{ $role->name }}</option>
                         @endforeach
                     </select>
                 </div>
-                <div><label>Roll number / file number (student)</label><input name="identifier" id="identifier" value="{{ old('identifier') }}"></div>
-                <div>
-                    <label>Identifier type</label>
+                <div class="form-group">
+                    <label>Roll / Identifier (Student) *</label>
+                    <input name="identifier" id="userIdentifier" value="{{ old('identifier') }}" placeholder="e.g. BSN-2025-001">
+                </div>
+                <div class="form-group">
+                    <label>Identifier Type</label>
                     <select name="identifier_type">
-                        <option value="roll_number">Roll number</option>
-                        <option value="file_number">File number</option>
+                        <option value="roll_number">Roll Number</option>
+                        <option value="file_number">File Number</option>
                     </select>
                 </div>
-                <div><label>Username (staff only; students use roll number)</label><input name="username" value="{{ old('username') }}"></div>
-                <div><label>Student phone number</label><input name="phone" value="{{ old('phone') }}"></div>
-                <div><label>Father's name</label><input name="father_name" value="{{ old('father_name') }}"></div>
-                <div><label>Father's phone number</label><input name="father_phone" value="{{ old('father_phone') }}"></div>
-                <div><label>Email address</label><input type="email" name="email" value="{{ old('email') }}"></div>
-                <div><label>Date of birth</label><input type="date" name="date_of_birth" value="{{ old('date_of_birth') }}"></div>
-                <div><label>Gender</label>
-                    <select name="gender">
-                        <option value="">Select</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option>
-                    </select>
+                <div class="form-group">
+                    <label>Username (Staff Only)</label>
+                    <input name="username" value="{{ old('username') }}" placeholder="e.g. faculty_1">
                 </div>
-                <div><label>Admission date</label><input type="date" name="admission_date" value="{{ old('admission_date') }}"></div>
-                <div><label>Admission number</label><input name="admission_number" value="{{ old('admission_number') }}"></div>
-                <div><label>Program</label><input name="program_name" value="{{ old('program_name') }}" placeholder="BS Nursing"></div>
-                <div><label>Batch / cohort</label><input name="cohort_name" value="{{ old('cohort_name') }}" placeholder="2026-2030"></div>
+                <div class="form-group">
+                    <label>Student Phone</label>
+                    <input name="phone" value="{{ old('phone') }}" placeholder="03001234567">
+                </div>
+                <div class="form-group">
+                    <label>Father's Name</label>
+                    <input name="father_name" value="{{ old('father_name') }}" placeholder="Father / Guardian Name">
+                </div>
+                <div class="form-group">
+                    <label>Father's Phone (Auto Parent Link)</label>
+                    <input name="father_phone" value="{{ old('father_phone') }}" placeholder="03007654321">
+                </div>
+                <div class="form-group">
+                    <label>Email Address</label>
+                    <input type="email" name="email" value="{{ old('email') }}" placeholder="student@college.edu">
+                </div>
+                <div class="form-group">
+                    <label>Program</label>
+                    <input name="program_name" value="{{ old('program_name') }}" placeholder="Bachelor of Science in Nursing">
+                </div>
+                <div class="form-group">
+                    <label>Batch / Cohort</label>
+                    <input name="cohort_name" value="{{ old('cohort_name') }}" placeholder="BSN Batch 2025">
+                </div>
+                <div class="form-group">
+                    <label>Admission Number</label>
+                    <input name="admission_number" value="{{ old('admission_number') }}" placeholder="ADM-001">
+                </div>
             </div>
-            <p><label>Address</label><textarea name="address" rows="2">{{ old('address') }}</textarea></p>
-            <p class="muted">For students, the roll number automatically becomes the username. NEXUS generates a temporary password; the student must change it on first login.</p>
-            <button type="submit">Create account</button>
+            <div style="display:flex;gap:10px;align-items:center">
+                <button type="submit" class="btn sm">Create Account & Auto-Link Parent</button>
+                <small style="color:var(--muted)">For students, the roll number automatically becomes their login username.</small>
+            </div>
         </form>
-    </section>
+    </details>
 
-    <section class="card">
-        <h2>Student and staff directory</h2>
-        <p class="muted">{{ number_format($users->total()) }} matching accounts</p>
+    <!-- Role Filter Tabs -->
+    @php
+        $currentRole = request('role');
+    @endphp
+    <div class="tab-bar">
+        <a href="{{ route('tenant.admin.users.index') }}" class="tab-item {{ empty($currentRole) ? 'active' : '' }}">
+            All Accounts ({{ number_format($totalUserCount) }})
+        </a>
+        <a href="{{ route('tenant.admin.users.index', ['role' => 'student']) }}" class="tab-item {{ $currentRole === 'student' ? 'active' : '' }}">
+            🎓 Students ({{ number_format($studentCount) }})
+        </a>
+        <a href="{{ route('tenant.admin.users.index', ['role' => 'teacher']) }}" class="tab-item {{ $currentRole === 'teacher' ? 'active' : '' }}">
+            🧑‍🏫 Faculty ({{ number_format($staffCount) }})
+        </a>
+        <a href="{{ route('tenant.admin.users.index', ['role' => 'parent']) }}" class="tab-item {{ $currentRole === 'parent' ? 'active' : '' }}">
+            👨‍👩‍👧 Parents ({{ number_format($parentCount) }})
+        </a>
+        <a href="{{ route('tenant.admin.users.index', ['role' => 'college_admin']) }}" class="tab-item {{ $currentRole === 'college_admin' ? 'active' : '' }}">
+            🛡️ Administrators
+        </a>
+    </div>
 
-        <form method="GET" action="{{ route('tenant.admin.users.index') }}" class="filters">
-            <input name="search" value="{{ request('search') }}" placeholder="Search name, roll number, phone or email">
-            <select name="role">
-                <option value="">All roles</option>
-                @foreach($roles as $role)
-                    <option value="{{ $role->slug }}" @selected(request('role') === $role->slug)>{{ $role->name }}</option>
-                @endforeach
-            </select>
-            <select name="status">
-                <option value="">All account statuses</option>
-                <option value="active" @selected(request('status') === 'active')>Active</option>
-                <option value="pending_activation" @selected(request('status') === 'pending_activation')>Pending activation</option>
-                <option value="suspended" @selected(request('status') === 'suspended')>Suspended</option>
-            </select>
-            <input name="program" value="{{ request('program') }}" placeholder="Program">
-            <button type="submit">Search</button>
+    <!-- Search & Filter Form -->
+    <div class="panel">
+        <form method="GET" action="{{ route('tenant.admin.users.index') }}" class="filter-grid">
+            @if($currentRole)
+                <input type="hidden" name="role" value="{{ $currentRole }}">
+            @endif
+            <div>
+                <input type="text" name="search" class="search-input" value="{{ request('search') }}" placeholder="Search name, roll number, admission no, phone, father name...">
+            </div>
+            <div>
+                <select name="program" class="filter-select">
+                    <option value="">All Programs</option>
+                    @foreach($programs as $p)
+                        <option value="{{ $p->code }}" @selected(request('program') === $p->code || request('program') === $p->name)>{{ $p->name }} ({{ $p->code }})</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <select name="cohort" class="filter-select">
+                    <option value="">All Batches</option>
+                    @foreach($cohorts as $c)
+                        <option value="{{ $c->name }}" @selected(request('cohort') === $c->name || request('cohort') === $c->code)>{{ $c->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <select name="status" class="filter-select">
+                    <option value="">All Statuses</option>
+                    <option value="active" @selected(request('status') === 'active')>Active</option>
+                    <option value="pending_activation" @selected(request('status') === 'pending_activation')>Pending</option>
+                    <option value="suspended" @selected(request('status') === 'suspended')>Suspended</option>
+                </select>
+            </div>
+            <div style="display:flex;gap:6px">
+                <button type="submit" class="btn sm">Search</button>
+                @if(request()->hasAny(['search', 'program', 'cohort', 'status']))
+                    <a href="{{ route('tenant.admin.users.index', array_filter(['role' => $currentRole])) }}" class="btn gray sm">Clear</a>
+                @endif
+            </div>
         </form>
 
-        <p><a href="{{ route('tenant.admin.users.index') }}">Clear filters</a></p>
+        <div style="margin-bottom:12px;font-size:12px;color:var(--muted)">
+            Showing <strong>{{ number_format($users->firstItem() ?? 0) }}–{{ number_format($users->lastItem() ?? 0) }}</strong> of <strong>{{ number_format($users->total()) }}</strong> accounts
+        </div>
 
         <div class="table-wrap">
             <table>
-                <thead><tr><th>Name</th><th>Roll / Username</th><th>Father</th><th>Phone</th><th>Program</th><th>Batch</th><th>Admission No.</th><th>Role</th><th>Status</th></tr></thead>
-                <tbody>
-                @forelse($users as $user)
+                <thead>
                     <tr>
-                        <td>
-                            <strong>{{ $user->name }}</strong><br>
-                            <small class="muted">{{ $user->email ?? '' }}</small>
-                            @if($user->student)
-                                <br><a href="{{ route('tenant.admin.students.show', $user->student->id) }}">View student profile →</a>
-                            @endif
-                        </td>
-                        <td>
-                            {{ $user->username ?? '—' }}
-                            @foreach($user->student?->identifiers ?? [] as $identifier)
-                                <br><small class="muted">{{ ucfirst(str_replace('_', ' ', $identifier->type)) }}: {{ $identifier->value }}</small>
-                            @endforeach
-                        </td>
-                        <td>{{ $user->student?->father_name ?? '—' }}</td>
-                        <td>
-                            @php
-                                $displayPhone = $user->phone ?: ($user->student?->father_phone ?: null);
-                                $cleanPhone = \App\Support\WhatsAppHelper::cleanPhone($displayPhone);
-                            @endphp
-                            @if($displayPhone)
-                                <span>{{ $displayPhone }}</span>
-                                @if($cleanPhone)
-                                    <br><a href="https://wa.me/{{ $cleanPhone }}" target="_blank" style="display:inline-flex; align-items:center; gap:2px; font-size:11px; color:#16a34a; font-weight:700; text-decoration:none;">
-                                        📲 WhatsApp
-                                    </a>
-                                @endif
-                            @else
-                                <span class="muted">—</span>
-                            @endif
-                        </td>
-                        <td>{{ $user->student?->program_name ?? '—' }}</td>
-                        <td>{{ $user->student?->cohort_name ?? '—' }}</td>
-                        <td>{{ $user->student?->admission_number ?? '—' }}</td>
-                        <td>@foreach($user->roles as $role)<span class="tag">{{ $role->name }}</span>@endforeach</td>
-                        <td><span class="status">{{ str_replace('_', ' ', ucfirst($user->status)) }}</span></td>
+                        <th>User / Student</th>
+                        <th>Roll / Username</th>
+                        <th>Program & Batch</th>
+                        <th>Father & Parent Contact</th>
+                        <th>Roles</th>
+                        <th>Status</th>
+                        <th style="text-align:right">Actions</th>
                     </tr>
-                @empty
-                    <tr><td colspan="9">No matching accounts found. Try changing your search filters.</td></tr>
-                @endforelse
+                </thead>
+                <tbody>
+                    @forelse($users as $user)
+                        @php
+                            $student = $user->student;
+                            $primaryRoll = $student?->identifiers?->firstWhere('type', 'roll_number')?->value ?? $user->username;
+                            $progName = $student?->program?->name ?? ($student?->program_name ?? '—');
+                            $cohortName = $student?->cohort?->name ?? ($student?->cohort_name ?? '—');
+                            $fatherPhone = $student?->father_phone ?: ($user->phone ?: null);
+                            $cleanPhone = \App\Support\WhatsAppHelper::cleanPhone($fatherPhone);
+                            $isStudent = $user->roles->contains('slug', 'student');
+                        @endphp
+                        <tr>
+                            <td>
+                                <strong>{{ $user->name }}</strong><br>
+                                <small style="color:var(--muted)">{{ $user->email ?? 'No email' }}</small>
+                                @if($student?->admission_number)
+                                    <br><small style="color:#64748b">Adm: <code>{{ $student->admission_number }}</code></small>
+                                @endif
+                            </td>
+                            <td>
+                                <span class="roll-badge">{{ $primaryRoll ?? '—' }}</span>
+                                @if($student && $user->username && $user->username !== $primaryRoll)
+                                    <br><small style="color:var(--muted)">User: {{ $user->username }}</small>
+                                @endif
+                            </td>
+                            <td>
+                                <strong>{{ $progName }}</strong><br>
+                                <small style="color:var(--muted)">{{ $cohortName }}</small>
+                            </td>
+                            <td>
+                                @if($student?->father_name)
+                                    <span>{{ $student->father_name }}</span><br>
+                                @endif
+                                @if($fatherPhone)
+                                    <small style="color:#475569">{{ $fatherPhone }}</small><br>
+                                    @if($cleanPhone)
+                                        <a href="https://wa.me/{{ $cleanPhone }}?text={{ urlencode('Assalam-o-Alaikum, updates regarding ' . $user->name . ' (' . ($primaryRoll ?? '') . ') from ' . ($college->name ?? 'College') . '.') }}" target="_blank" class="wa-btn">
+                                            📲 WhatsApp
+                                        </a>
+                                    @endif
+                                @else
+                                    <span style="color:var(--muted)">—</span>
+                                @endif
+                            </td>
+                            <td>
+                                @foreach($user->roles as $role)
+                                    @php
+                                        $tagClass = match($role->slug) {
+                                            'student' => 'tag-student',
+                                            'teacher', 'clinical_instructor' => 'tag-teacher',
+                                            'parent' => 'tag-parent',
+                                            default => 'tag-admin'
+                                        };
+                                    @endphp
+                                    <span class="tag {{ $tagClass }}">{{ $role->name }}</span>
+                                @endforeach
+                            </td>
+                            <td>
+                                @if($user->status === 'active')
+                                    <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;background:#ecfdf5;color:#047857">Active</span>
+                                @elseif($user->status === 'pending_activation')
+                                    <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;background:#fffbeb;color:#b45309">Pending</span>
+                                @else
+                                    <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;background:#fef2f2;color:#b91c1c">{{ ucfirst($user->status) }}</span>
+                                @endif
+                            </td>
+                            <td style="text-align:right;white-space:nowrap">
+                                @if($student)
+                                    <a href="{{ route('tenant.admin.students.show', $student->id) }}" class="btn sm" style="padding:4px 9px;font-size:11px">Profile →</a>
+                                    <a href="{{ route('tenant.admin.students.id-card', $student->id) }}" target="_blank" class="btn gray sm" style="padding:4px 9px;font-size:11px">🪪 ID Card</a>
+                                @else
+                                    <span style="color:var(--muted);font-size:11px">—</span>
+                                @endif
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="7" style="text-align:center;padding:36px;color:var(--muted)">
+                                No matching student or staff accounts found. Try adjusting your search filters.
+                            </td>
+                        </tr>
+                    @endforelse
                 </tbody>
             </table>
         </div>
-        <div>{{ $users->links() }}</div>
-    </section>
-</main>
-<script>
-const role = document.getElementById('role');
-const identifier = document.getElementById('identifier');
-role.addEventListener('change', () => {
-    identifier.required = role.value === 'student';
-});
-identifier.required = role.value === 'student';
-</script>
-</body>
-</html>
+
+        <div style="margin-top:16px">
+            {{ $users->links() }}
+        </div>
+    </div>
+@endsection

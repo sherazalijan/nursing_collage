@@ -27,7 +27,7 @@ class CollegeUserController extends Controller
 {
     public function index(Request $request)
     {
-        $query = TenantUser::with(['roles', 'student.identifiers']);
+        $query = TenantUser::with(['roles', 'student.identifiers', 'student.program', 'student.cohort', 'student.parentLinks.parent']);
 
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(function ($q) use ($search) {
@@ -35,6 +35,11 @@ class CollegeUserController extends Controller
                     ->orWhere('username', 'ilike', "%{$search}%")
                     ->orWhere('email', 'ilike', "%{$search}%")
                     ->orWhere('phone', 'ilike', "%{$search}%")
+                    ->orWhereHas('student', function ($sq) use ($search) {
+                        $sq->where('admission_number', 'ilike', "%{$search}%")
+                            ->orWhere('father_name', 'ilike', "%{$search}%")
+                            ->orWhere('father_phone', 'ilike', "%{$search}%");
+                    })
                     ->orWhereHas('student.identifiers', function ($identifier) use ($search) {
                         $identifier->where('value', 'ilike', "%{$search}%");
                     });
@@ -50,15 +55,36 @@ class CollegeUserController extends Controller
         }
 
         if ($program = $request->query('program')) {
-            $query->whereHas('student', fn ($q) => $q->where('program_name', 'ilike', "%{$program}%"));
+            $query->whereHas('student', function ($q) use ($program) {
+                $q->where('program_name', 'ilike', "%{$program}%")
+                    ->orWhereHas('program', fn ($pq) => $pq->where('name', 'ilike', "%{$program}%")->orWhere('code', 'ilike', "%{$program}%"));
+            });
         }
 
-        $users = $query->latest()->paginate(20)->withQueryString();
+        if ($cohort = $request->query('cohort')) {
+            $query->whereHas('student', function ($q) use ($cohort) {
+                $q->where('cohort_name', 'ilike', "%{$cohort}%")
+                    ->orWhereHas('cohort', fn ($cq) => $cq->where('name', 'ilike', "%{$cohort}%")->orWhere('code', 'ilike', "%{$cohort}%"));
+            });
+        }
+
+        $users = $query->latest()->paginate(25)->withQueryString();
+
+        $studentCount = Student::count();
+        $staffCount = TenantUser::whereHas('roles', fn ($q) => $q->whereIn('slug', ['teacher', 'clinical_instructor', 'principal', 'hod', 'accountant', 'examination_controller', 'librarian', 'hr_manager', 'hospital_coordinator']))->count();
+        $parentCount = TenantUser::whereHas('roles', fn ($q) => $q->where('slug', 'parent'))->count();
+        $totalUserCount = TenantUser::count();
 
         return view('admin.users.index', [
             'college' => $request->attributes->get('tenant'),
             'users' => $users,
             'roles' => Role::orderBy('name')->get(),
+            'programs' => Program::orderBy('name')->get(),
+            'cohorts' => Cohort::orderBy('name')->get(),
+            'studentCount' => $studentCount,
+            'staffCount' => $staffCount,
+            'parentCount' => $parentCount,
+            'totalUserCount' => $totalUserCount,
         ]);
     }
 

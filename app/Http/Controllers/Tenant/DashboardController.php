@@ -164,6 +164,7 @@ class DashboardController extends Controller
                 'detail' => 'Registered student records',
                 'icon' => '🎓',
                 'tone' => 'blue',
+                'url' => route('tenant.admin.users.index', ['role' => 'student']),
             ],
             [
                 'label' => 'Staff members',
@@ -171,6 +172,7 @@ class DashboardController extends Controller
                 'detail' => 'Staff profiles',
                 'icon' => '👥',
                 'tone' => 'purple',
+                'url' => route('tenant.admin.users.index', ['role' => 'teacher']),
             ],
             [
                 'label' => 'Academic programs',
@@ -178,6 +180,7 @@ class DashboardController extends Controller
                 'detail' => 'Available programs',
                 'icon' => '📚',
                 'tone' => 'green',
+                'url' => route('tenant.admin.academics.index'),
             ],
             [
                 'label' => 'Net fee collections',
@@ -185,6 +188,7 @@ class DashboardController extends Controller
                 'detail' => 'Posted receipts less approved refunds',
                 'icon' => '💰',
                 'tone' => 'green',
+                'url' => route('tenant.finance.index'),
             ],
             [
                 'label' => 'Outstanding fees',
@@ -192,6 +196,7 @@ class DashboardController extends Controller
                 'detail' => 'Remaining invoice balances',
                 'icon' => '🧾',
                 'tone' => 'orange',
+                'url' => route('tenant.finance.index'),
             ],
             [
                 'label' => "Today's attendance",
@@ -199,6 +204,7 @@ class DashboardController extends Controller
                 'detail' => $attendanceTotal.' attendance records',
                 'icon' => '📋',
                 'tone' => 'blue',
+                'url' => route('tenant.attendance.index'),
             ],
             [
                 'label' => 'Published results',
@@ -208,6 +214,7 @@ class DashboardController extends Controller
                 'detail' => 'Published course results',
                 'icon' => '🏆',
                 'tone' => 'purple',
+                'url' => route('tenant.exams.index'),
             ],
             [
                 'label' => 'Clinical rotations',
@@ -217,6 +224,7 @@ class DashboardController extends Controller
                 'detail' => 'Currently active placements',
                 'icon' => '🏥',
                 'tone' => 'green',
+                'url' => route('tenant.clinical.index'),
             ],
             [
                 'label' => 'Pending leave requests',
@@ -226,6 +234,7 @@ class DashboardController extends Controller
                 'detail' => 'Awaiting HR review',
                 'icon' => '🗓️',
                 'tone' => 'orange',
+                'url' => route('tenant.hr.index'),
             ],
             [
                 'label' => 'Overdue library loans',
@@ -233,6 +242,7 @@ class DashboardController extends Controller
                 'detail' => 'Issued books past their due date',
                 'icon' => '📖',
                 'tone' => 'orange',
+                'url' => route('tenant.library.index'),
             ],
             [
                 'label' => 'Course offerings',
@@ -240,6 +250,7 @@ class DashboardController extends Controller
                 'detail' => 'Configured course offerings',
                 'icon' => '📝',
                 'tone' => 'blue',
+                'url' => route('tenant.admin.academics.classes'),
             ],
         ];
     }

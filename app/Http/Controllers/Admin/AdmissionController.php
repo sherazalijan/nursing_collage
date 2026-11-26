@@ -252,6 +252,13 @@ class AdmissionController extends Controller
                 'converted_student_id' => $student->id,
             ]);
 
+            // Automatically provision parent account and approved link
+            try {
+                app(\App\Services\Tenancy\ParentAccessService::class)->autoProvisionParentForStudent($student, $actorId);
+            } catch (\Throwable $e) {
+                // Ignore non-critical parent provisioning failure
+            }
+
             return ['student' => $student, 'user' => $user, 'password' => $tempPassword];
         });
 

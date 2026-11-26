@@ -176,6 +176,13 @@ class TenantUserProvisioner
                         'is_primary' => true,
                         'verified_at' => now(),
                     ]);
+
+                    // Automatically provision parent account and approved link
+                    try {
+                        app(\App\Services\Tenancy\ParentAccessService::class)->autoProvisionParentForStudent($student);
+                    } catch (\Throwable $e) {
+                        // Log or ignore non-critical parent auto-provisioning failure during student creation
+                    }
                 } else {
                     $plainToken = Str::random(64);
 
