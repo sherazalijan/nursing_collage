@@ -140,11 +140,21 @@
                 </div>
                 <div class="form-group">
                     <label>Program</label>
-                    <input name="program_name" value="{{ old('program_name') }}" placeholder="Bachelor of Science in Nursing">
+                    <input name="program_name" list="programSuggestions" value="{{ old('program_name') }}" placeholder="Bachelor of Science in Nursing">
+                    <datalist id="programSuggestions">
+                        @foreach($programs as $p)
+                            <option value="{{ $p->name }}">{{ $p->code }}</option>
+                        @endforeach
+                    </datalist>
                 </div>
                 <div class="form-group">
                     <label>Batch / Cohort</label>
-                    <input name="cohort_name" value="{{ old('cohort_name') }}" placeholder="BSN Batch 2025">
+                    <input name="cohort_name" list="cohortSuggestions" value="{{ old('cohort_name') }}" placeholder="BSN Batch 2025">
+                    <datalist id="cohortSuggestions">
+                        @foreach($cohorts as $c)
+                            <option value="{{ $c->name }}">{{ $c->code }}</option>
+                        @endforeach
+                    </datalist>
                 </div>
                 <div class="form-group">
                     <label>Admission Number</label>

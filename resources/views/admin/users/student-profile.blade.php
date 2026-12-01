@@ -1,79 +1,114 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $user?->name ?? 'Student' }} | NEXUS</title>
-    <style>
-        *{box-sizing:border-box}
-        body{margin:0;background:#f4f6fa;color:#202938;font-family:Arial,sans-serif}
-        header{background:#17243b;color:white;padding:19px 5%;display:flex;justify-content:space-between;align-items:center}
-        header a{color:white;text-decoration:none}
-        main{max-width:1150px;margin:32px auto;padding:0 20px}
-        .back{color:#2563eb;text-decoration:none;font-size:14px}
-        .hero,.card{background:white;border:1px solid #e5e9f0;border-radius:13px;padding:23px;margin:18px 0}
-        .hero{display:flex;justify-content:space-between;align-items:center;gap:20px}
-        h1{font-size:25px;margin:0 0 8px}
-        h2{font-size:17px;margin:0 0 19px}
-        .muted{color:#697586}
-        .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
-        .field label{display:block;color:#778195;font-size:12px;margin-bottom:7px}
-        .field strong{font-size:14px;overflow-wrap:anywhere}
-        .tag{display:inline-block;padding:6px 11px;border-radius:20px;background:#edf3ff;color:#2455a4;font-size:12px}
-        input,select,textarea{width:100%;padding:10px;border:1px solid #d1d5db;border-radius:7px;background:white;font:inherit}
-        button{padding:11px 17px;border:0;border-radius:7px;background:#2455a4;color:white;cursor:pointer}
-        table{width:100%;border-collapse:collapse}
-        th,td{text-align:left;padding:13px;border-bottom:1px solid #edf0f4;font-size:13px}
-        th{color:#667085;background:#f8fafc}
-        .empty{color:#778195;padding:14px 0}
-        @media(max-width:700px){.grid{grid-template-columns:1fr 1fr}.hero{align-items:flex-start;flex-direction:column}}
-        @media(max-width:430px){.grid{grid-template-columns:1fr}}
-    </style>
-</head>
-<body>
-<header>
-    <strong>NEXUS — {{ $college?->name ?? 'College Management' }}</strong>
-    <a href="{{ route('tenant.dashboard') }}">Dashboard</a>
-</header>
+@extends('layouts.tenant')
 
-<main>
-    <a class="back" href="{{ route('tenant.admin.users.index') }}">← Back to student directory</a>
+@section('title', ($user?->name ?? 'Student') . ' | NEXUS')
+@section('crumb')
+    <a href="{{ route('tenant.admin.users.index', ['role' => 'student']) }}" style="color:var(--muted);">Students</a>
+    <span>›</span>
+    <strong>{{ $user?->name ?? 'Student Profile' }}</strong>
+@endsection
+
+@push('styles')
+<style>
+    .hero{background:#fff;border:1px solid var(--line);border-radius:12px;padding:22px;margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+    .hero h1{font-size:22px;font-weight:800;margin:0 0 6px;color:#172a46}
+    .hero-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .kpi-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:18px}
+    .kpi-box{background:#fff;border:1px solid var(--line);border-radius:10px;padding:15px}
+    .kpi-label{font-size:11px;font-weight:700;text-transform:uppercase;color:#64748b}
+    .kpi-val{font-size:22px;font-weight:800;color:#111827;margin:5px 0 2px}
+    .kpi-sub{font-size:11px;color:#64748b}
+    .info-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:18px}
+    .info-card h2{font-size:15px;font-weight:750;margin:0 0 14px;color:#172a46}
+    .info-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+    .field label{display:block;color:#64748b;font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:4px}
+    .field strong{font-size:13.5px;color:#1e293b;overflow-wrap:anywhere}
+    .field input,.field select,.field textarea{width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;background:#fff}
+    .tag{display:inline-block;padding:4px 10px;border-radius:20px;background:#edf3ff;color:#1d4ed8;font-size:11px;font-weight:700}
+    @media(max-width:800px){.kpi-strip,.info-grid{grid-template-columns:1fr 1fr}}
+    @media(max-width:500px){.kpi-strip,.info-grid{grid-template-columns:1fr}}
+</style>
+@endpush
+
+@section('content')
+    @php
+        $roll = $student->identifiers->firstWhere('type', 'roll_number')?->value ?? ($user?->username ?? 'No roll number');
+        $contactPhone = $student->father_phone ?: $user?->phone;
+        $cleanPhone = \App\Support\WhatsAppHelper::cleanPhone($contactPhone);
+    @endphp
+
+    <div style="margin-bottom:12px;">
+        <a href="{{ route('tenant.admin.users.index', ['role' => 'student']) }}" style="font-size:12px;color:var(--blue);font-weight:600;">← Back to student directory</a>
+    </div>
 
     <section class="hero">
         <div>
-            <h1>{{ $user?->name ?? 'Student record' }}</h1>
-            <div class="muted">
-                {{ $user?->username ?? 'No username' }}
-                @if($student->admission_number) · Admission {{ $student->admission_number }} @endif
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <h1>{{ $user?->name ?? 'Student record' }}</h1>
+                <span class="tag">{{ ucfirst(str_replace('_', ' ', $student->academic_status ?? 'active')) }}</span>
+            </div>
+            <div style="font-size:12.5px;color:var(--muted);">
+                Roll: <strong>{{ $roll }}</strong>
+                @if($student->admission_number) · Admission: <strong>{{ $student->admission_number }}</strong> @endif
+                · {{ $student->program?->name ?? $student->program_name ?? 'Program not set' }}
             </div>
         </div>
-        <span class="tag">{{ ucfirst(str_replace('_', ' ', $student->academic_status ?? 'unknown')) }}</span>
+        <div class="hero-actions">
+            <button type="button" class="btn sm" onclick="document.getElementById('editStudentDetails').toggleAttribute('open')">✏️ Edit Details</button>
+            <a href="{{ route('tenant.admin.students.id-card', $student->id) }}" target="_blank" class="btn gray sm">🪪 ID Card</a>
+            <a href="{{ route('tenant.admin.students.print', $student->id) }}" target="_blank" class="btn gray sm">🖨️ Print Record</a>
+            @if($cleanPhone)
+                <a href="https://wa.me/{{ $cleanPhone }}" target="_blank" class="btn green sm">📲 WhatsApp</a>
+            @endif
+        </div>
     </section>
 
-
     @if(session('success'))
-        <div class="card" style="border-color:#a7dfbd;background:#f0fdf4;color:#166534">
-            {{ session('success') }}
-        </div>
+        <div class="notice" style="margin-bottom:16px;">{{ session('success') }}</div>
     @endif
 
     @if($errors->any())
-        <div class="card" style="border-color:#f2b8b5;background:#fff5f5;color:#b42318">
+        <div class="notice err" style="margin-bottom:16px;">
             <strong>Please correct the following:</strong>
-            <ul>
-                @foreach($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
+            <ul style="margin:6px 0 0 18px;">
+                @foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach
             </ul>
         </div>
     @endif
 
-    <section class="card">
-        <h2>Update student information</h2>
-        <form method="POST" action="{{ route('tenant.admin.students.update', $student->id) }}">
+    <!-- Live Summary KPIs -->
+    <div class="kpi-strip">
+        <div class="kpi-box" style="border-left:4px solid {{ ($attendanceSummary['rate'] ?? 100) < 75 ? '#dc2626' : '#2563eb' }};">
+            <div class="kpi-label">Attendance Rate</div>
+            <div class="kpi-val">{{ $attendanceSummary['rate'] !== null ? $attendanceSummary['rate'].'%' : '—' }}</div>
+            <div class="kpi-sub">{{ $attendanceSummary['present'] }} / {{ $attendanceSummary['total'] }} classes attended</div>
+        </div>
+        <div class="kpi-box" style="border-left:4px solid {{ $financeSummary['outstanding'] > 0 ? '#dc2626' : '#16a34a' }};">
+            <div class="kpi-label">Fee Balance</div>
+            <div class="kpi-val" style="color:{{ $financeSummary['outstanding'] > 0 ? '#dc2626' : '#16a34a' }};">PKR {{ number_format($financeSummary['outstanding'], 0) }}</div>
+            <div class="kpi-sub">Paid: PKR {{ number_format($financeSummary['paid'], 0) }} / Billed: PKR {{ number_format($financeSummary['billed'], 0) }}</div>
+        </div>
+        <div class="kpi-box" style="border-left:4px solid #059669;">
+            <div class="kpi-label">Parent Portal Access</div>
+            <div class="kpi-val">{{ $parentLinks->where('status', 'approved')->count() > 0 ? 'Active' : 'Not Linked' }}</div>
+            <div class="kpi-sub">
+                @if($firstLink = $parentLinks->where('status', 'approved')->first())
+                    Username: <code>{{ $firstLink->parent?->username }}</code>
+                @else
+                    No approved parent account yet
+                @endif
+            </div>
+        </div>
+    </div>
+
+    <!-- Collapsible Edit Student Information -->
+    <details id="editStudentDetails" class="info-card" style="background:#f8fafc;" @if($errors->any()) open @endif>
+        <summary style="font-size:14px;font-weight:750;cursor:pointer;color:#1d4ed8;">
+            ✏️ Update Student Information (Click to expand/collapse)
+        </summary>
+        <form method="POST" action="{{ route('tenant.admin.students.update', $student->id) }}" style="margin-top:16px;">
             @csrf
             @method('PUT')
-            <div class="grid">
+            <div class="info-grid">
                 <div class="field"><label>Full name</label><input name="name" required value="{{ old('name', $user?->name) }}"></div>
                 <div class="field"><label>Email</label><input type="email" name="email" value="{{ old('email', $user?->email) }}"></div>
                 <div class="field"><label>Student phone</label><input name="phone" value="{{ old('phone', $user?->phone) }}"></div>
@@ -91,8 +126,16 @@
                 </div>
                 <div class="field"><label>Admission date</label><input type="date" name="admission_date" value="{{ old('admission_date', $student->admission_date?->format('Y-m-d')) }}"></div>
                 <div class="field"><label>Admission number</label><input name="admission_number" value="{{ old('admission_number', $student->admission_number) }}"></div>
-                <div class="field"><label>Program</label><input name="program_name" value="{{ old('program_name', $student->program_name) }}"></div>
-                <div class="field"><label>Batch / cohort</label><input name="cohort_name" value="{{ old('cohort_name', $student->cohort_name) }}"></div>
+                <div class="field">
+                    <label>Program</label>
+                    <input name="program_name" list="profilePrograms" value="{{ old('program_name', $student->program?->name ?? $student->program_name) }}">
+                    <datalist id="profilePrograms">@foreach($programs as $p)<option value="{{ $p->name }}">@endforeach</datalist>
+                </div>
+                <div class="field">
+                    <label>Batch / cohort</label>
+                    <input name="cohort_name" list="profileCohorts" value="{{ old('cohort_name', $student->cohort?->name ?? $student->cohort_name) }}">
+                    <datalist id="profileCohorts">@foreach($cohorts as $c)<option value="{{ $c->name }}">@endforeach</datalist>
+                </div>
                 <div class="field">
                     <label>Academic status</label>
                     <select name="academic_status" required>
@@ -102,71 +145,69 @@
                     </select>
                 </div>
             </div>
-            <p class="field" style="margin-top:20px">
+            <div class="field" style="margin-top:14px;">
                 <label>Address</label>
-                <textarea name="address" rows="3">{{ old('address', $student->address) }}</textarea>
-            </p>
-            <button type="submit">Save student changes</button>
+                <textarea name="address" rows="2">{{ old('address', $student->address) }}</textarea>
+            </div>
+            <div style="margin-top:14px;">
+                <button type="submit" class="btn sm">Save student changes</button>
+            </div>
         </form>
-    </section>
+    </details>
 
-    <section class="card">
-        <h2>Personal information</h2>
-        <div class="grid">
+    <section class="info-card">
+        <h2>Personal & Admission Information</h2>
+        <div class="info-grid">
             <div class="field"><label>Full name</label><strong>{{ $user?->name ?? '—' }}</strong></div>
+            <div class="field"><label>Roll / Username</label><strong>{{ $roll }}</strong></div>
+            <div class="field"><label>Admission number</label><strong>{{ $student->admission_number ?? '—' }}</strong></div>
             <div class="field"><label>Email</label><strong>{{ $user?->email ?? '—' }}</strong></div>
             <div class="field"><label>Student phone</label><strong>{{ $user?->phone ?? '—' }}</strong></div>
             <div class="field"><label>Father's name</label><strong>{{ $student->father_name ?? '—' }}</strong></div>
             <div class="field"><label>Father's phone</label><strong>{{ $student->father_phone ?? '—' }}</strong></div>
             <div class="field"><label>Date of birth</label><strong>{{ $student->date_of_birth?->format('d M Y') ?? '—' }}</strong></div>
             <div class="field"><label>Gender</label><strong>{{ $student->gender ? ucfirst($student->gender) : '—' }}</strong></div>
-            <div class="field"><label>Address</label><strong>{{ $student->address ?? '—' }}</strong></div>
-            <div class="field"><label>Account status</label><strong>{{ ucfirst($user?->status ?? 'unknown') }}</strong></div>
-        </div>
-    </section>
-
-    <section class="card">
-        <h2>Admission and academic information</h2>
-        <div class="grid">
-            <div class="field"><label>Admission number</label><strong>{{ $student->admission_number ?? '—' }}</strong></div>
-            <div class="field"><label>Admission date</label><strong>{{ $student->admission_date?->format('d M Y') ?? '—' }}</strong></div>
-            <div class="field"><label>Enrollment date</label><strong>{{ $student->enrollment_date?->format('d M Y') ?? '—' }}</strong></div>
             <div class="field"><label>Program</label><strong>{{ $student->program?->name ?? $student->program_name ?? '—' }}</strong></div>
             <div class="field"><label>Batch / cohort</label><strong>{{ $student->cohort?->name ?? $student->cohort_name ?? '—' }}</strong></div>
-            <div class="field"><label>Academic status</label><strong>{{ ucfirst(str_replace('_', ' ', $student->academic_status ?? 'unknown')) }}</strong></div>
+            <div class="field"><label>Admission date</label><strong>{{ $student->admission_date?->format('d M Y') ?? '—' }}</strong></div>
         </div>
+        <div class="field" style="margin-top:14px;"><label>Address</label><strong>{{ $student->address ?? '—' }}</strong></div>
     </section>
 
-    <section class="card">
-        <h2>Student identifiers</h2>
-        @forelse($student->identifiers as $identifier)
-            <div style="padding:10px 0;border-bottom:1px solid #edf0f4">
-                <strong>{{ ucfirst(str_replace('_', ' ', $identifier->type)) }}:</strong>
-                {{ $identifier->value }}
-                @if($identifier->is_primary)<span class="tag">Primary</span>@endif
+    <section class="info-card">
+        <h2>Parent and guardian accounts</h2>
+        @if($parentLinks->isNotEmpty())
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>Parent / Guardian</th><th>Portal Username</th><th>Phone</th><th>Relationship</th><th>Status</th><th>Approved on</th></tr>
+                    </thead>
+                    <tbody>
+                    @foreach($parentLinks as $link)
+                        <tr>
+                            <td><strong>{{ $link->parent?->name ?? 'Unavailable account' }}</strong></td>
+                            <td><code>{{ $link->parent?->username ?? '—' }}</code></td>
+                            <td>{{ $link->parent?->phone ?? $student->father_phone ?? '—' }}</td>
+                            <td>{{ $link->relationship ? ucfirst($link->relationship) : '—' }}</td>
+                            <td><span class="tag">{{ ucfirst($link->status ?? 'unknown') }}</span></td>
+                            <td>{{ $link->approved_at?->format('d M Y') ?? '—' }}</td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
             </div>
-        @empty
-            <p class="empty">No student identifiers recorded.</p>
-        @endforelse
+        @else
+            <p style="color:var(--muted);font-size:13px;">No parent or guardian accounts are linked to this student.</p>
+        @endif
     </section>
 
-    <section class="card">
-        <h2>Account roles</h2>
-        @forelse($user?->roles ?? [] as $role)
-            <span class="tag">{{ $role->name }}</span>
-        @empty
-            <p class="empty">No roles assigned.</p>
-        @endforelse
-    </section>
-
-
-    <section class="card">
+    <section class="info-card">
         <h2>Student documents</h2>
-        <p class="muted">Upload admission records, identification, certificates and other supporting documents. Maximum file size: 10 MB. Accepted formats: PDF, JPG, PNG, DOC and DOCX.</p>
+        <p style="color:var(--muted);font-size:12px;margin:0 0 12px;">Upload admission records, CNIC/B-Form, certificates, or student photos (Max 10 MB; PDF, JPG, PNG, DOC, DOCX).</p>
 
         <form method="POST" enctype="multipart/form-data"
               action="{{ route('tenant.admin.students.documents.upload', $student->id) }}"
-              style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;align-items:end;margin:20px 0">
+              style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;align-items:end;margin-bottom:18px;background:#f8fafc;padding:12px;border-radius:8px;">
             @csrf
             <div class="field">
                 <label>Document category</label>
@@ -185,15 +226,11 @@
                 <label>Select file</label>
                 <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" required>
             </div>
-            <button type="submit">Upload document</button>
+            <button type="submit" class="btn sm">Upload document</button>
         </form>
 
-        @if($errors->has('document') || $errors->has('document_type'))
-            <p style="color:#b42318">{{ $errors->first('document') ?: $errors->first('document_type') }}</p>
-        @endif
-
         @if($studentDocuments->isNotEmpty())
-            <div style="overflow-x:auto">
+            <div class="table-wrap">
                 <table>
                     <thead><tr><th>Document</th><th>Category</th><th>Size</th><th>Uploaded</th><th>Actions</th></tr></thead>
                     <tbody>
@@ -204,11 +241,11 @@
                             <td>{{ number_format($document->file_size / 1024, 1) }} KB</td>
                             <td>{{ $document->created_at->format('d M Y') }}</td>
                             <td style="white-space:nowrap">
-                                <a href="{{ route('tenant.admin.students.documents.download', [$student->id, $document->id]) }}">Download</a>
+                                <a href="{{ route('tenant.admin.students.documents.download', [$student->id, $document->id]) }}" class="btn gray sm" style="padding:4px 8px;font-size:11px;">Download</a>
                                 <form method="POST" action="{{ route('tenant.admin.students.documents.delete', [$student->id, $document->id]) }}" style="display:inline" onsubmit="return confirm('Delete this document permanently?')">
                                     @csrf
                                     @method('DELETE')
-                                    <button type="submit" style="background:#b42318;padding:7px 10px;margin-left:8px">Delete</button>
+                                    <button type="submit" class="btn red sm" style="padding:4px 8px;font-size:11px;">Delete</button>
                                 </form>
                             </td>
                         </tr>
@@ -217,35 +254,7 @@
                 </table>
             </div>
         @else
-            <p class="empty">No documents uploaded for this student yet.</p>
+            <p style="color:var(--muted);font-size:13px;">No documents uploaded for this student yet.</p>
         @endif
     </section>
-
-    <section class="card">
-        <h2>Parent and guardian accounts</h2>
-        @if($parentLinks->isNotEmpty())
-            <div style="overflow-x:auto">
-                <table>
-                    <thead>
-                        <tr><th>Parent / Guardian</th><th>Username</th><th>Relationship</th><th>Access status</th><th>Approved on</th></tr>
-                    </thead>
-                    <tbody>
-                    @foreach($parentLinks as $link)
-                        <tr>
-                            <td>{{ $link->parent?->name ?? 'Unavailable account' }}</td>
-                            <td>{{ $link->parent?->username ?? '—' }}</td>
-                            <td>{{ $link->relationship ? ucfirst($link->relationship) : '—' }}</td>
-                            <td><span class="tag">{{ ucfirst($link->status ?? 'unknown') }}</span></td>
-                            <td>{{ $link->approved_at?->format('d M Y') ?? '—' }}</td>
-                        </tr>
-                    @endforeach
-                    </tbody>
-                </table>
-            </div>
-        @else
-            <p class="empty">No parent or guardian accounts are linked to this student.</p>
-        @endif
-    </section>
-</main>
-</body>
-</html>
+@endsection

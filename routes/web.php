@@ -400,6 +400,10 @@ Route::middleware([
         FinanceController::class, 'assignStudent',
     ])->name('assignments.store');
 
+    Route::post('/assignments/bulk', [
+        FinanceController::class, 'assignCohort',
+    ])->name('assignments.bulk');
+
     Route::post('/invoices/{invoice}/payments', [
         FinanceController::class, 'recordPayment',
     ])->name('payments.store');

@@ -18,6 +18,7 @@ class DashboardController extends Controller
         $isAdmin = in_array('college_admin', $roles, true);
         $metrics = $isAdmin ? $this->collegeMetrics() : [];
         $roleMetrics = $this->roleMetrics($user, $roles);
+        $roleQuickActions = $this->roleQuickActions($roles);
 
         $monthly = $isAdmin ? $this->monthlyCollections() : [];
         $maxMonthly = max([
@@ -32,6 +33,7 @@ class DashboardController extends Controller
             'isAdmin' => $isAdmin,
             'metrics' => $metrics,
             'roleMetrics' => $roleMetrics,
+            'roleQuickActions' => $roleQuickActions,
             'monthlyCollections' => $monthly,
             'maxMonthlyCollection' => $maxMonthly,
             'hasStaffProfile' => $this->hasTable('staff_profiles')
@@ -483,5 +485,58 @@ class DashboardController extends Controller
         }
 
         return $items;
+    }
+
+    private function roleQuickActions(array $roles): array
+    {
+        $actions = [];
+
+        if (in_array('accountant', $roles, true)) {
+            $actions[] = ['label' => 'Manage fee challans', 'icon' => '💳', 'url' => route('tenant.finance.index')];
+            $actions[] = ['label' => 'Download fee ledger CSV', 'icon' => '📥', 'url' => route('tenant.finance.reports.export')];
+        }
+
+        if (in_array('examination_controller', $roles, true)) {
+            $actions[] = ['label' => 'Approve & publish results', 'icon' => '🏆', 'url' => route('tenant.exams.index')];
+            $actions[] = ['label' => 'Exam merit analytics', 'icon' => '📊', 'url' => route('tenant.exams.analytics')];
+        }
+
+        if (in_array('teacher', $roles, true) || in_array('clinical_instructor', $roles, true)) {
+            $actions[] = ['label' => 'Mark attendance', 'icon' => '📋', 'url' => route('tenant.attendance.index')];
+            $actions[] = ['label' => 'Enter exam marks', 'icon' => '✏️', 'url' => route('tenant.exams.index')];
+        }
+
+        if (in_array('clinical_instructor', $roles, true) || in_array('hospital_coordinator', $roles, true)) {
+            $actions[] = ['label' => 'Clinical placements', 'icon' => '🏥', 'url' => route('tenant.clinical.index')];
+        }
+
+        if (in_array('hr', $roles, true)) {
+            $actions[] = ['label' => 'Staff & leave requests', 'icon' => '🧑‍💼', 'url' => route('tenant.hr.index')];
+            $actions[] = ['label' => 'Monthly payroll', 'icon' => '💵', 'url' => route('tenant.hr.payroll')];
+            $actions[] = ['label' => 'Biometric devices', 'icon' => '📟', 'url' => route('tenant.hr.biometric')];
+        }
+
+        if (in_array('librarian', $roles, true)) {
+            $actions[] = ['label' => 'Library catalog & loans', 'icon' => '📖', 'url' => route('tenant.library.index')];
+        }
+
+        if (in_array('principal', $roles, true) || in_array('hod', $roles, true) || in_array('inspector', $roles, true)) {
+            $actions[] = ['label' => 'Academic reports', 'icon' => '📊', 'url' => route('tenant.admin.academics.reports')];
+            $actions[] = ['label' => 'Attendance analytics', 'icon' => '📈', 'url' => route('tenant.admin.attendance.analytics.index')];
+            $actions[] = ['label' => 'Exam analytics', 'icon' => '🏆', 'url' => route('tenant.exams.analytics')];
+        }
+
+        if (in_array('student', $roles, true)) {
+            $actions[] = ['label' => 'My fee challans', 'icon' => '💰', 'url' => route('tenant.student.finance')];
+            $actions[] = ['label' => 'My exam results', 'icon' => '🏆', 'url' => route('tenant.student.results')];
+            $actions[] = ['label' => 'My attendance history', 'icon' => '📋', 'url' => route('tenant.student.attendance')];
+            $actions[] = ['label' => 'My profile & status', 'icon' => '🪪', 'url' => route('tenant.student.profile')];
+        }
+
+        if (in_array('parent', $roles, true)) {
+            $actions[] = ['label' => 'Child results, attendance & fees', 'icon' => '👨‍👩‍👧', 'url' => route('tenant.parent.results')];
+        }
+
+        return collect($actions)->unique('url')->values()->all();
     }
 }

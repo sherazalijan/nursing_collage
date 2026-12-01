@@ -186,15 +186,23 @@
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
         <div>
             <h2 style="font-size:16px; font-weight:700; margin:0; color:var(--ink);">Student Challans, Invoices & Collections</h2>
-            <div style="font-size:12px; color:var(--muted);">Filter by student, roll number, cohort, or billing session</div>
+            <div style="font-size:12px; color:var(--muted);">Filter by student, roll number, invoice #, cohort, or payment status</div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            @php $activeStatus = $financeFilters['status'] ?? ''; @endphp
+            <a href="{{ route('tenant.finance.index', request()->except('status', 'page')) }}" class="btn sm {{ $activeStatus === '' ? '' : 'gray' }}">All ({{ $financeAnalytics['invoice_count'] }})</a>
+            <a href="{{ route('tenant.finance.index', array_merge(request()->except('page'), ['status' => 'unpaid'])) }}" class="btn sm {{ $activeStatus === 'unpaid' ? '' : 'gray' }}" style="{{ $activeStatus === 'unpaid' ? 'background:#b45309;' : '' }}">Unpaid / Partial ({{ $financeAnalytics['unpaid'] + $financeAnalytics['partial'] }})</a>
+            <a href="{{ route('tenant.finance.index', array_merge(request()->except('page'), ['status' => 'overdue'])) }}" class="btn sm {{ $activeStatus === 'overdue' ? 'red' : 'gray' }}">Overdue ({{ $financeAnalytics['overdue'] }})</a>
+            <a href="{{ route('tenant.finance.index', array_merge(request()->except('page'), ['status' => 'paid'])) }}" class="btn sm {{ $activeStatus === 'paid' ? 'green' : 'gray' }}">Paid ({{ $financeAnalytics['fully_paid'] }})</a>
         </div>
     </div>
 
     <!-- Filter Bar -->
     <form method="GET" action="{{ route('tenant.finance.index') }}" class="grid-form" style="background:#f8fafc; padding:14px; border-radius:8px; border:1px solid var(--line); margin-bottom:18px;">
+        @if($activeStatus)<input type="hidden" name="status" value="{{ $activeStatus }}">@endif
         <div class="form-group">
-            <label>Student Name or Roll Number</label>
-            <input name="search" value="{{ $financeFilters['search'] ?? '' }}" placeholder="Search name or roll no...">
+            <label>Student Name, Roll or Invoice #</label>
+            <input name="search" value="{{ $financeFilters['search'] ?? '' }}" placeholder="Search name, roll no, or NEX-...">
         </div>
         <div class="form-group">
             <label>Cohort / Class</label>
@@ -392,48 +400,92 @@
     <div style="margin-top:14px;">{{ $invoices->links() }}</div>
 </section>
 
-<!-- SECTION 3: Assign Fee Structure to Student -->
+<!-- SECTION 3: Assign Fee Structure (Single Student OR Whole Batch) -->
 <section class="card" id="assign">
     <div style="border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px;">
         <h2 style="font-size:16px; font-weight:700; margin:0; color:var(--ink);">Assign Fee Structure & Generate Challans</h2>
-        <div style="font-size:12px; color:var(--muted);">Select a student and an approved fee structure. Challans are generated automatically for each installment, and active scholarships are computed.</div>
+        <div style="font-size:12px; color:var(--muted);">Assign to an entire Batch / Cohort in 1 click, or assign to an individual student. Installment challans and scholarships are computed automatically.</div>
     </div>
 
-    <form method="POST" action="{{ route('tenant.finance.assignments.store') }}">
-        @csrf
-        <div class="grid-form">
-            <div class="form-group">
-                <label>Select Student <span style="color:var(--red);">*</span></label>
-                <select name="student_id" required>
-                    <option value="">-- Choose student --</option>
-                    @foreach($students as $st)
-                        <option value="{{ $st->id }}">{{ $st->user->name }} ({{ $st->user->username }}) - {{ $st->program->name ?? 'Program' }}</option>
-                    @endforeach
-                </select>
-            </div>
-            <div class="form-group">
-                <label>Select Fee Structure <span style="color:var(--red);">*</span></label>
-                <select name="fee_structure_id" required>
-                    <option value="">-- Choose fee structure --</option>
-                    @foreach($structures as $structure)
-                        @if($structure->status === 'active')
-                            <option value="{{ $structure->id }}">{{ $structure->name }} ({{ $structure->code }})</option>
-                        @endif
-                    @endforeach
-                </select>
-            </div>
-            <div class="form-group">
-                <label>Academic Session</label>
-                <select name="academic_session_id">
-                    <option value="">Use structure's default session</option>
-                    @foreach($sessions as $session)
-                        <option value="{{ $session->id }}">{{ $session->name }}</option>
-                    @endforeach
-                </select>
-            </div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:20px;">
+        <!-- Bulk Batch Assignment -->
+        <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:16px;">
+            <h3 style="font-size:14px; font-weight:800; color:#1e40af; margin:0 0 6px 0;">⚡ Bulk Assign to Entire Batch / Cohort</h3>
+            <p style="font-size:12px; color:#3b82f6; margin:0 0 12px 0;">Generates challans for all active students in the selected batch at once (skips already-assigned students).</p>
+            <form method="POST" action="{{ route('tenant.finance.assignments.bulk') }}" onsubmit="return confirm('Generate installment fee challans for every active student in this batch?')">
+                @csrf
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label>Select Batch / Cohort <span style="color:var(--red);">*</span></label>
+                    <select name="cohort_id" required>
+                        <option value="">-- Choose batch / cohort --</option>
+                        @foreach($cohorts as $cohort)
+                            <option value="{{ $cohort->id }}">{{ $cohort->name }} ({{ $cohort->code }})</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label>Select Fee Structure <span style="color:var(--red);">*</span></label>
+                    <select name="fee_structure_id" required>
+                        <option value="">-- Choose fee structure --</option>
+                        @foreach($structures as $structure)
+                            @if($structure->status === 'active')
+                                <option value="{{ $structure->id }}">{{ $structure->name }} ({{ $structure->code }})</option>
+                            @endif
+                        @endforeach
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Academic Session</label>
+                    <select name="academic_session_id">
+                        <option value="">Use structure's default session</option>
+                        @foreach($sessions as $session)
+                            <option value="{{ $session->id }}">{{ $session->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <button type="submit" class="btn" style="background:#1d4ed8; width:100%;">⚡ Assign to Whole Batch & Generate Challans</button>
+            </form>
         </div>
-        <button type="submit" class="btn">Assign Fee & Generate Installment Invoices</button>
-    </form>
+
+        <!-- Single Student Assignment -->
+        <div style="background:#f8fafc; border:1px solid var(--line); border-radius:10px; padding:16px;">
+            <h3 style="font-size:14px; font-weight:800; color:var(--ink); margin:0 0 6px 0;">🎓 Assign to Individual Student</h3>
+            <p style="font-size:12px; color:var(--muted); margin:0 0 12px 0;">Use this for late admissions or custom student fee assignments.</p>
+            <form method="POST" action="{{ route('tenant.finance.assignments.store') }}">
+                @csrf
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label>Select Student <span style="color:var(--red);">*</span></label>
+                    <select name="student_id" required>
+                        <option value="">-- Choose student --</option>
+                        @foreach($students as $st)
+                            <option value="{{ $st->id }}">{{ $st->user->name }} ({{ $st->user->username }}) - {{ $st->program->name ?? 'Program' }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label>Select Fee Structure <span style="color:var(--red);">*</span></label>
+                    <select name="fee_structure_id" required>
+                        <option value="">-- Choose fee structure --</option>
+                        @foreach($structures as $structure)
+                            @if($structure->status === 'active')
+                                <option value="{{ $structure->id }}">{{ $structure->name }} ({{ $structure->code }})</option>
+                            @endif
+                        @endforeach
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Academic Session</label>
+                    <select name="academic_session_id">
+                        <option value="">Use structure's default session</option>
+                        @foreach($sessions as $session)
+                            <option value="{{ $session->id }}">{{ $session->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <button type="submit" class="btn" style="width:100%;">Assign Fee & Generate Student Challan</button>
+            </form>
+        </div>
+    </div>
 </section>
 
 <!-- SECTION 2: Create Fee Structure -->

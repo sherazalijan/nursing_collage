@@ -149,6 +149,20 @@
                 <p class="subtitle">Your account currently has no additional activity statistics to display.</p>
             </article>
         @endif
+
+        @if(!empty($roleQuickActions))
+            <div class="section-heading">
+                <h2>Quick actions</h2>
+                <span>Jump directly to your portal tools</span>
+            </div>
+            <div class="quick-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));background:#fff;border:1px solid var(--line);border-radius:11px;padding:16px">
+                @foreach($roleQuickActions as $action)
+                    <a class="quick-link" href="{{ $action['url'] }}">
+                        <span class="quick-icon">{{ $action['icon'] }}</span>{{ $action['label'] }}
+                    </a>
+                @endforeach
+            </div>
+        @endif
     @endif
 
     <div class="section-heading">

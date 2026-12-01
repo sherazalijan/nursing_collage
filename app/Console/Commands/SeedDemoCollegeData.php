@@ -429,9 +429,9 @@ class SeedDemoCollegeData extends Command
                 );
                 $parentUser->roles()->syncWithoutDetaching([$roles['parent']->id]);
 
-                \App\Models\ParentStudentLink::on('tenant')->firstOrCreate(
+                \App\Models\ParentStudentLink::on('tenant')->updateOrCreate(
                     ['parent_user_id' => $parentUser->id, 'student_id' => $student->id],
-                    ['relationship' => 'Father', 'is_active' => true]
+                    ['relationship' => 'Father', 'status' => 'approved', 'approved_at' => now()]
                 );
             }
 
