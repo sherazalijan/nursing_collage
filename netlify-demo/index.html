@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEXUS | Nursing College Management System — Interactive Client Demo</title>
+<style>
+  :root {
+    --ink: #1a2638; --muted: #6e7b8f; --line: #e4e9f2;
+    --bg: #f4f6fa; --blue: #2563eb; --blue-soft: #eff6ff;
+    --green: #059669; --orange: #d97706; --red: #dc2626; --navy: #142237;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+  .layout { display: flex; min-height: 100vh; }
+  .sidebar { width: 255px; background: var(--navy); color: #cbd5e1; padding: 18px 14px; display: flex; flex-direction: column; flex-shrink: 0; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 6px 8px 16px; border-bottom: 1px solid rgba(255,255,255,.1); margin-bottom: 14px; }
+  .brand-mark { width: 34px; height: 34px; border-radius: 9px; background: var(--blue); color: #fff; font-weight: 900; font-size: 18px; display: grid; place-items: center; }
+  .brand-title { font-size: 15px; font-weight: 800; color: #fff; letter-spacing: .8px; }
+  .brand-sub { font-size: 9px; color: #93c5fd; letter-spacing: .7px; }
+  .nav-group { font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; letter-spacing: .8px; margin: 14px 8px 6px; }
+  .nav-btn { width: 100%; text-align: left; background: transparent; border: 0; color: #cbd5e1; padding: 10px 11px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 9px; margin-bottom: 3px; transition: .15s; }
+  .nav-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
+  .nav-btn.active { background: var(--blue); color: #fff; }
+  .sidebar-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.1); font-size: 11px; color: #94a3b8; }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .topbar { background: #fff; border-bottom: 1px solid var(--line); padding: 14px 26px; display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .demo-pill { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; border-radius: 20px; padding: 4px 11px; font-size: 11px; font-weight: 700; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--blue); color: #fff; padding: 8px 14px; border-radius: 7px; font-size: 12px; font-weight: 700; text-decoration: none; border: 0; cursor: pointer; }
+  .btn.green { background: #16a34a; }
+  .btn.dark { background: #0f172a; }
+  .content { padding: 24px 26px; max-width: 1200px; width: 100%; }
+  .section { display: none; }
+  .section.active { display: block; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .kpi { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .kpi-label { font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+  .kpi-val { font-size: 24px; font-weight: 800; color: var(--ink); margin: 6px 0 3px; }
+  .kpi-sub { font-size: 11px; color: #64748b; }
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 18px; }
+  .panel h2 { font-size: 16px; margin: 0 0 6px; }
+  .muted { font-size: 12px; color: var(--muted); margin: 0 0 14px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; background: #f8fafc; color: #64748b; font-size: 11px; text-transform: uppercase; padding: 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 10px; border-bottom: 1px solid #f1f5f9; }
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 10.5px; font-weight: 700; }
+  .badge-green { background: #dcfce7; color: #15803d; }
+  .badge-blue { background: #eff6ff; color: #1d4ed8; }
+  .badge-red { background: #fee2e2; color: #b91c1c; }
+  .search-input { width: 100%; max-width: 380px; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 7px; font-size: 13px; margin-bottom: 14px; }
+  .challan-box { border: 2px dashed #94a3b8; border-radius: 10px; padding: 18px; background: #fff; }
+  @media(max-width: 850px) { .layout { flex-direction: column; } .sidebar { width: 100%; } .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">N</div>
+      <div>
+        <div class="brand-title">NEXUS</div>
+        <div class="brand-sub">NURSING COLLEGE ERP</div>
+      </div>
+    </div>
+
+    <div class="nav-group">Interactive Demo Tour</div>
+    <button class="nav-btn active" onclick="showTab('overview', this)">◫ College Overview</button>
+    <button class="nav-btn" onclick="showTab('students', this)">🎓 950 Students Roster</button>
+    <button class="nav-btn" onclick="showTab('finance', this)">💳 Fee Challans &amp; Bulk</button>
+    <button class="nav-btn" onclick="showTab('exams', this)">🏆 Exams &amp; Publishing</button>
+    <button class="nav-btn" onclick="showTab('parent', this)">👨‍👩‍👧 Auto Parent Portal</button>
+    <button class="nav-btn" onclick="showTab('superadmin', this)">🏛️ SuperAdmin SaaS</button>
+
+    <div class="sidebar-foot">
+      <div><strong>Prepared by:</strong></div>
+      <div style="color:#fff;font-weight:700;margin-top:2px;">Sheraz Ali Jan</div>
+      <div style="color:#93c5fd;">Phone: 0342599886</div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <strong style="font-size:15px;">Demo Nursing College</strong>
+        <span class="demo-pill" style="margin-left:8px;">Interactive Client Preview (Netlify Static Showcase)</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="NEXUS_Portal_Documentation.pdf" target="_blank" class="btn dark">📄 Download Full PDF Guide &amp; Passwords</a>
+        <a href="https://github.com/sherazalijan/nursing_collage" target="_blank" class="btn">💻 GitHub Repository</a>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- OVERVIEW -->
+      <section id="tab-overview" class="section active">
+        <div class="kpi-grid">
+          <div class="kpi"><div class="kpi-label">Registered Students</div><div class="kpi-val" style="color:var(--blue)">950</div><div class="kpi-sub">BS Nursing &amp; Post-RN</div></div>
+          <div class="kpi"><div class="kpi-label">Auto-Linked Parents</div><div class="kpi-val" style="color:var(--green)">950 (100%)</div><div class="kpi-sub">Instant portal access</div></div>
+          <div class="kpi"><div class="kpi-label">Faculty &amp; Staff</div><div class="kpi-val">35</div><div class="kpi-sub">ZKTeco biometric linked</div></div>
+          <div class="kpi"><div class="kpi-label">PNC Attendance Target</div><div class="kpi-val">75%+</div><div class="kpi-sub">1-click WhatsApp alerts</div></div>
+        </div>
+        <div class="panel">
+          <h2>Multi-Tenant Nursing College Management Platform</h2>
+          <p class="muted">Select any module in the left sidebar to preview live workflows: student records, 1-click batch fee challan generation, examination approvals, automated parent access, and multi-college SaaS provisioning.</p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
+            <button class="btn" onclick="showTab('students', document.querySelectorAll('.nav-btn')[1])">🎓 Browse Student Directory →</button>
+            <button class="btn green" onclick="showTab('finance', document.querySelectorAll('.nav-btn')[2])">💳 Preview Bank Challan &amp; WhatsApp →</button>
+            <button class="btn dark" onclick="showTab('parent', document.querySelectorAll('.nav-btn')[4])">👨‍👩‍👧 Preview Parent Portal →</button>
+            <button class="btn" style="background:#7c3aed" onclick="showTab('superadmin', document.querySelectorAll('.nav-btn')[5])">🏛️ Preview SuperAdmin SaaS →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- STUDENTS -->
+      <section id="tab-students" class="section">
+        <div class="panel">
+          <h2>Students Directory (Sample from 950 Enrolled Records)</h2>
+          <p class="muted">Supports live search by name, roll number, admission number, or father's phone, plus printable ID Cards and 1-click WhatsApp messaging.</p>
+          <input type="text" class="search-input" id="stdSearch" placeholder="Filter sample students (e.g. Ayesha, BSN-2025-0001)..." oninput="filterStudents()">
+          <div class="table-wrap">
+            <table id="stdTable">
+              <thead><tr><th>Student</th><th>Roll No</th><th>Program &amp; Batch</th><th>Father / Auto Parent ID</th><th>Contact</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td><strong>Ayesha Khattak</strong></td><td><code>BSN-2025-0001</code></td><td>BS Nursing (2025)</td><td>Mohammad Khattak (<code>parent_1</code>)</td><td><a class="badge badge-green" href="https://wa.me/923001000001" target="_blank">📲 WhatsApp</a></td><td><span class="badge badge-green">Active</span></td></tr>
+                <tr><td><strong>Fatima Rehman</strong></td><td><code>BSN-2025-0002</code></td><td>BS Nursing (2025)</td><td>Mohammad Rehman (<code>parent_2</code>)</td><td><a class="badge badge-green" href="https://wa.me/923001000002" target="_blank">📲 WhatsApp</a></td><td><span class="badge badge-green">Active</span></td></tr>
+                <tr><td><strong>Danish Yousafzai</strong></td><td><code>BSN-2025-0003</code></td><td>BS Nursing (2025)</td><td>Mohammad Yousafzai (<code>parent_3</code>)</td><td><a class="badge badge-green" href="https://wa.me/923001000003" target="_blank">📲 WhatsApp</a></td><td><span class="badge badge-green">Active</span></td></tr>
+                <tr><td><strong>Iqra Malik</strong></td><td><code>BSN-2025-0004</code></td><td>BS Nursing (2025)</td><td>Mohammad Malik (<code>parent_4</code>)</td><td><a class="badge badge-green" href="https://wa.me/923001000004" target="_blank">📲 WhatsApp</a></td><td><span class="badge badge-green">Active</span></td></tr>
+                <tr><td><strong>Kalsoom Jan</strong></td><td><code>BSN-2025-0005</code></td><td>BS Nursing (2025)</td><td>Mohammad Jan (<code>parent_5</code>)</td><td><a class="badge badge-green" href="https://wa.me/923001000005" target="_blank">📲 WhatsApp</a></td><td><span class="badge badge-green">Active</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- FINANCE -->
+      <section id="tab-finance" class="section">
+        <div class="panel">
+          <h2>Accountant Portal — Bulk Batch Fee Billing &amp; 3-Copy NBP Challans</h2>
+          <p class="muted">Assign a Fee Structure to an entire batch in 1 click, filter by Unpaid / Overdue / Paid, print 3-copy PDF challans, or send 1-click WhatsApp reminders.</p>
+          <div class="challan-box">
+            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px;">
+              <div>
+                <strong style="font-size:15px;">OFFICIAL BANK FEE CHALLAN · INV-2025-00001</strong><br>
+                <span class="muted">Bank Copy | College Copy | Student Copy — National Bank of Pakistan (NBP)</span>
+              </div>
+              <span class="badge badge-blue">BS Nursing · Semester 1</span>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;font-size:12.5px;">
+              <div><strong>Student:</strong> Ayesha Khattak</div>
+              <div><strong>Roll No:</strong> BSN-2025-0001</div>
+              <div><strong>Tuition &amp; Lab Fee:</strong> PKR 75,000</div>
+              <div><strong>Status:</strong> <span class="badge badge-green">PAID</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- EXAMS -->
+      <section id="tab-exams" class="section">
+        <div class="panel">
+          <h2>Examination &amp; Results Approval Pipeline</h2>
+          <p class="muted">Step-by-step controlled academic workflow: Teachers enter marks → Calculate &amp; Submit → Exam Controller Approves → Publish to Student &amp; Parent portals.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Course Offering</th><th>Component</th><th>Pass Rate</th><th>Pipeline Status</th></tr></thead>
+              <tbody>
+                <tr><td><strong>ANAT-101</strong> — Anatomy &amp; Physiology I</td><td>Midterm + Final (100 Marks)</td><td>92%</td><td><span class="badge badge-green">🚀 Published</span></td></tr>
+                <tr><td><strong>FON-102</strong> — Fundamentals of Nursing I</td><td>Practical + Clinical Viva</td><td>89%</td><td><span class="badge badge-blue">✓ Approved</span></td></tr>
+                <tr><td><strong>AHN-202</strong> — Adult Health Nursing I</td><td>Final Written Exam</td><td>—</td><td><span class="badge badge-red">Awaiting Approval</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- PARENT -->
+      <section id="tab-parent" class="section">
+        <div class="panel">
+          <h2>Automatic Parent Portal (Results + Attendance + Fee Balance)</h2>
+          <p class="muted">Every admitted student automatically gets an approved parent login (`parent_&lt;roll&gt;`). Parents view live attendance compliance, fee dues, and exam grades in one place.</p>
+          <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);">
+            <div class="kpi"><div class="kpi-label">Linked Child</div><div class="kpi-val" style="font-size:18px;">Ayesha Khattak</div><div class="kpi-sub">BSN-2025-0001 · BS Nursing</div></div>
+            <div class="kpi"><div class="kpi-label">Attendance (PNC Min 75%)</div><div class="kpi-val" style="color:var(--green)">91.5%</div><div class="kpi-sub">Compliant for Final Exams</div></div>
+            <div class="kpi"><div class="kpi-label">Outstanding Fee Dues</div><div class="kpi-val" style="color:var(--green)">PKR 0</div><div class="kpi-sub">Semester 1 Paid in Full</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SUPERADMIN -->
+      <section id="tab-superadmin" class="section">
+        <div class="panel">
+          <h2>NEXUS Platform SuperAdmin SaaS Console</h2>
+          <p class="muted">Provision isolated nursing colleges with dedicated PostgreSQL databases, manage custom domains / subdomains, verify DNS in 1 click, and seed mock data for demos.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>College</th><th>Primary Domain</th><th>Isolated Database</th><th>Status</th></tr></thead>
+              <tbody>
+                <tr><td><strong>Demo Nursing College</strong></td><td><code>demo.localhost</code></td><td>Dedicated PostgreSQL DB</td><td><span class="badge badge-green">Active</span></td></tr>
+                <tr><td><strong>Swat Nursing College</strong></td><td><code>swat-nursing.localhost</code></td><td>Dedicated PostgreSQL DB</td><td><span class="badge badge-green">Active</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<script>
+function showTab(id, btn) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  if (btn) btn.classList.add('active');
+}
+function filterStudents() {
+  const q = document.getElementById('stdSearch').value.toLowerCase();
+  document.querySelectorAll('#stdTable tbody tr').forEach(row => {
+    row.style.display = row.innerText.toLowerCase().includes(q) ? '' : 'none';
+  });
+}
+</script>
+</body>
+</html>

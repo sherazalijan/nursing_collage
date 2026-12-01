@@ -1,0 +1,9 @@
+[build]
+  publish = "netlify-demo"
+  command = "echo 'Publishing NEXUS Interactive Client Showcase to Netlify'"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "SAMEORIGIN"
+    X-Content-Type-Options = "nosniff"
