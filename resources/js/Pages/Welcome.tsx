@@ -6,13 +6,18 @@ export default function Welcome() {
                     Nursing College Management System
                 </p>
                 <h1 className="text-6xl font-bold tracking-tight">
-                    Nexus
+                    NEXUS
                 </h1>
                 <p className="mt-6 text-lg text-slate-400">
                     One platform. Every college. Connected management.
                 </p>
-                <div className="mt-10 inline-flex rounded-lg bg-indigo-600 px-6 py-3 font-medium">
-                    Platform initialization successful
+                <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+                    <a
+                        href="/platform/login"
+                        className="inline-flex rounded-lg bg-indigo-600 px-6 py-3 font-medium text-white transition hover:bg-indigo-500"
+                    >
+                        Platform SuperAdmin Portal →
+                    </a>
                 </div>
             </div>
         </main>

@@ -43,7 +43,16 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::get('/', function () {
+Route::get('/', function (Request $request) {
+    try {
+        $hostname = strtolower(rtrim($request->getHost(), '.'));
+        if (\App\Models\CollegeDomain::where('hostname', $hostname)->whereNotNull('verified_at')->exists()) {
+            return redirect('/login');
+        }
+    } catch (\Throwable) {
+        // Fallback to platform welcome page when central DB is unavailable (e.g. basic health tests)
+    }
+
     return Inertia::render('Welcome');
 });
 
