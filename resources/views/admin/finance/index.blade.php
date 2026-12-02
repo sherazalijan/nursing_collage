@@ -150,6 +150,7 @@
     <a href="#overview">📊 Summary KPIs</a>
     <a href="#invoices">🧾 Challans & Payments</a>
     <a href="#assign">🎓 Assign Student Fees</a>
+    <a href="#challan-settings">🏦 Bank &amp; Challan Settings</a>
     <a href="#structures">📑 Fee Structures</a>
     <a href="#heads">🏷️ Fee Categories</a>
     <a href="#analytics">📈 Collections Analytics</a>
@@ -257,6 +258,9 @@
                 <tr>
                     <td style="font-weight:700;">
                         {{ $invoice->invoice_number }}
+                        @if($invoice->challan_type)
+                            <div class="table-sub" style="color:var(--blue); font-weight:700;">{{ $invoice->challan_type }}</div>
+                        @endif
                         @if($invoice->installment)
                             <div class="table-sub">{{ $invoice->installment->label }}</div>
                         @endif
@@ -312,7 +316,30 @@
                             </a>
                         </div>
                     </td>
-                    <td style="min-width:240px;">
+                    <td style="min-width:250px;">
+                        <details style="margin-bottom:6px;">
+                            <summary style="font-size:11.5px; font-weight:700; color:#475569; cursor:pointer;">✏️ Edit Challan Type / Bank A/C</summary>
+                            <form method="POST" action="{{ route('tenant.finance.invoices.update', $invoice) }}" class="inline-action-box">
+                                @csrf
+                                @method('PATCH')
+                                <div style="margin-bottom:5px;">
+                                    <input name="challan_type" list="challanTypeList" value="{{ $invoice->challan_type }}" placeholder="Challan Type (e.g. Exam Fee Challan)" style="width:100%; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                </div>
+                                <div style="display:flex; gap:4px; margin-bottom:5px;">
+                                    <input name="bank_name" value="{{ $invoice->bank_name }}" placeholder="Bank Name (optional)" style="flex:1; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                    <input type="date" name="due_date" value="{{ $invoice->due_date->format('Y-m-d') }}" style="flex:1; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                </div>
+                                <div style="display:flex; gap:4px; margin-bottom:5px;">
+                                    <input name="account_number" value="{{ $invoice->account_number }}" placeholder="A/C Number override" style="flex:1.2; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                    <input name="branch_code" value="{{ $invoice->branch_code }}" placeholder="Branch" style="flex:0.8; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                </div>
+                                <div style="margin-bottom:5px;">
+                                    <input name="notes" value="{{ $invoice->notes }}" placeholder="Custom remarks on challan..." style="width:100%; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                </div>
+                                <button type="submit" class="btn sm" style="width:100%; padding:5px; font-size:11px;">Save Challan Changes</button>
+                            </form>
+                        </details>
+
                         @if($invoice->balance > 0)
                             <!-- Record Payment Form -->
                             <details style="margin-bottom:6px;">
@@ -434,7 +461,7 @@
                         @endforeach
                     </select>
                 </div>
-                <div class="form-group" style="margin-bottom:12px;">
+                <div class="form-group" style="margin-bottom:10px;">
                     <label>Academic Session</label>
                     <select name="academic_session_id">
                         <option value="">Use structure's default session</option>
@@ -442,6 +469,10 @@
                             <option value="{{ $session->id }}">{{ $session->name }}</option>
                         @endforeach
                     </select>
+                </div>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Challan Type (Optional)</label>
+                    <input name="challan_type" list="challanTypeList" placeholder="Default: {{ $challanSetting->default_challan_type ?? 'Semester Tuition Fee Challan' }}">
                 </div>
                 <button type="submit" class="btn" style="background:#1d4ed8; width:100%;">⚡ Assign to Whole Batch & Generate Challans</button>
             </form>
@@ -473,7 +504,7 @@
                         @endforeach
                     </select>
                 </div>
-                <div class="form-group" style="margin-bottom:12px;">
+                <div class="form-group" style="margin-bottom:10px;">
                     <label>Academic Session</label>
                     <select name="academic_session_id">
                         <option value="">Use structure's default session</option>
@@ -482,10 +513,70 @@
                         @endforeach
                     </select>
                 </div>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Challan Type (Optional)</label>
+                    <input name="challan_type" list="challanTypeList" placeholder="Default: {{ $challanSetting->default_challan_type ?? 'Semester Tuition Fee Challan' }}">
+                </div>
                 <button type="submit" class="btn" style="width:100%;">Assign Fee & Generate Student Challan</button>
             </form>
         </div>
     </div>
+</section>
+
+<datalist id="challanTypeList">
+    <option value="Semester Tuition Fee Challan">
+    <option value="Admission Fee Challan">
+    <option value="Examination Fee Challan">
+    <option value="Clinical & Hospital Training Challan">
+    <option value="Hostel & Mess Challan">
+    <option value="Library / Fine Challan">
+</datalist>
+
+<!-- SECTION: Editable Bank Account & Challan Settings -->
+<section class="card" id="challan-settings">
+    <div style="border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:16px;">
+        <h2 style="font-size:16px; font-weight:700; margin:0; color:var(--ink);">🏦 Bank Account &amp; Challan Print Settings</h2>
+        <div style="font-size:12px; color:var(--muted);">Customize the Bank Name, Account Title, Account Number, Branch Code, IBAN, Default Challan Type, Late Fee, and Instructions printed on every 3-copy fee challan.</div>
+    </div>
+
+    <form method="POST" action="{{ route('tenant.finance.challan-settings.update') }}">
+        @csrf
+        <div class="grid-form">
+            <div class="form-group">
+                <label>Default Challan Type <span style="color:var(--red);">*</span></label>
+                <input name="default_challan_type" list="challanTypeList" value="{{ $challanSetting->default_challan_type ?? 'Semester Tuition Fee Challan' }}" required>
+            </div>
+            <div class="form-group">
+                <label>Bank Name <span style="color:var(--red);">*</span></label>
+                <input name="bank_name" value="{{ $challanSetting->bank_name ?? 'National Bank of Pakistan (NBP)' }}" required>
+            </div>
+            <div class="form-group">
+                <label>Account Title</label>
+                <input name="account_title" value="{{ $challanSetting->account_title ?? (($layoutCollege->name ?? 'College').' - Fees') }}" placeholder="e.g. Demo Nursing College - Fees">
+            </div>
+            <div class="form-group">
+                <label>Account Number <span style="color:var(--red);">*</span></label>
+                <input name="account_number" value="{{ $challanSetting->account_number ?? '0142-0045892103' }}" required>
+            </div>
+            <div class="form-group">
+                <label>Branch Code</label>
+                <input name="branch_code" value="{{ $challanSetting->branch_code ?? '0142' }}" placeholder="e.g. 0142">
+            </div>
+            <div class="form-group">
+                <label>IBAN (Optional)</label>
+                <input name="iban" value="{{ $challanSetting->iban ?? '' }}" placeholder="PK00NBPA0142000045892103">
+            </div>
+            <div class="form-group">
+                <label>After Due Date Late Fee (PKR) <span style="color:var(--red);">*</span></label>
+                <input type="number" name="late_fee_amount" min="0" step="0.01" value="{{ $challanSetting->late_fee_amount ?? 500 }}" required>
+            </div>
+        </div>
+        <div class="form-group" style="margin-bottom:14px;">
+            <label>Challan Print Instructions (One line per bullet)</label>
+            <textarea name="instructions" rows="3" style="width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:7px;font-size:13px;">{{ $challanSetting->instructions ?? "Payment can be deposited at any online branch of the designated bank.\nFee once deposited is non-refundable and non-transferable.\nBank stamp & cashier signature are compulsory on all copies." }}</textarea>
+        </div>
+        <button type="submit" class="btn">💾 Save Bank &amp; Challan Settings</button>
+    </form>
 </section>
 
 <!-- SECTION 2: Create Fee Structure -->

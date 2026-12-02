@@ -429,6 +429,14 @@ Route::middleware([
         FinanceController::class, 'decideRefund',
     ])->name('refunds.decision');
 
+    Route::post('/challan-settings', [
+        FinanceController::class, 'updateChallanSettings',
+    ])->name('challan-settings.update');
+
+    Route::patch('/invoices/{invoice}', [
+        FinanceController::class, 'updateInvoice',
+    ])->name('invoices.update');
+
     Route::get('/invoices/{invoice}/challan', [
         FinanceController::class, 'challan',
     ])->name('invoices.challan');

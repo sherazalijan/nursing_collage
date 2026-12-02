@@ -53,6 +53,21 @@
         <form method="POST" action="{{ route('tenant.admin.users.preview') }}" enctype="multipart/form-data">
             @csrf
             <div class="field">
+                <label>Assign All Imported Students to Class &amp; Section (Optional)</label>
+                <select name="default_academic_class_id" style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;background:#fff;">
+                    <option value="">-- Do not assign to a specific class (or use CSV class_code column) --</option>
+                    @foreach($academicClasses ?? [] as $cls)
+                        <option value="{{ $cls->id }}" @selected(old('default_academic_class_id') == $cls->id)>
+                            {{ $cls->name }} — Section {{ $cls->section }} ({{ $cls->class_code }} · {{ $cls->program?->name ?? 'Program' }})
+                        </option>
+                    @endforeach
+                </select>
+                <div class="muted" style="font-size:11.5px;margin-top:4px;">
+                    Students imported with this option will automatically join that Class &amp; Section and its Program/Batch. Need a new section? <a href="{{ route('tenant.admin.academics.classes') }}">Create Classes &amp; Sections →</a>
+                </div>
+            </div>
+
+            <div class="field">
                 <label>Select CSV / Excel File *</label>
                 <input type="file" name="file" accept=".csv,.txt" required>
             </div>
@@ -183,6 +198,18 @@
                     <td>Optional</td>
                     <td>BSN Batch 2025</td>
                     <td>Academic batch / session</td>
+                </tr>
+                <tr>
+                    <td><code>class_code</code></td>
+                    <td>Optional</td>
+                    <td>BSN-2025-S1-A</td>
+                    <td>Target class code (overrides the upload form dropdown for this row)</td>
+                </tr>
+                <tr>
+                    <td><code>section</code></td>
+                    <td>Optional</td>
+                    <td>A</td>
+                    <td>Section letter / label when matching or tagging a class section</td>
                 </tr>
             </tbody>
         </table>

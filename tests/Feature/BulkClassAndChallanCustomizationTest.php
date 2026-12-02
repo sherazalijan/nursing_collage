@@ -1,0 +1,482 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AcademicClass;
+use App\Models\AcademicClassMembership;
+use App\Models\AcademicSession;
+use App\Models\AcademicTerm;
+use App\Models\Cohort;
+use App\Models\College;
+use App\Models\CollegeDomain;
+use App\Models\Department;
+use App\Models\FeeHead;
+use App\Models\FeeInvoice;
+use App\Models\FeeStructure;
+use App\Models\FinanceChallanSetting;
+use App\Models\Program;
+use App\Models\Role;
+use App\Models\Student;
+use App\Models\StudentFeeAssignment;
+use App\Models\TenantDatabase;
+use App\Models\TenantUser;
+use App\Services\Tenancy\TenantConnectionManager;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class BulkClassAndChallanCustomizationTest extends TestCase
+{
+    private string $centralDbPath;
+
+    private string $tenantDbPath;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $dir = storage_path('framework/testing');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0777, true);
+        }
+
+        $token = Str::random(8);
+        $this->centralDbPath = "{$dir}/central_bulk_{$token}.sqlite";
+        $this->tenantDbPath = "{$dir}/tenant_bulk_{$token}.sqlite";
+
+        touch($this->centralDbPath);
+        touch($this->tenantDbPath);
+
+        Config::set('database.default', 'sqlite');
+        Config::set('database.connections.sqlite.database', $this->centralDbPath);
+        Config::set('database.connections.central', [
+            'driver' => 'sqlite',
+            'database' => $this->centralDbPath,
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ]);
+        Config::set('database.connections.tenant', [
+            'driver' => 'sqlite',
+            'database' => $this->tenantDbPath,
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ]);
+
+        $this->app->bind(TenantConnectionManager::class, function () {
+            return new class extends TenantConnectionManager
+            {
+                public function connect(array $database): void
+                {
+                    Config::set('database.connections.tenant.driver', 'sqlite');
+                    Config::set('database.connections.tenant.database', $database['database']);
+                    DB::purge('tenant');
+                    DB::reconnect('tenant');
+                    DB::connection('tenant')->select('SELECT 1');
+                }
+            };
+        });
+
+        Artisan::call('migrate', [
+            '--database' => 'central',
+            '--path' => 'database/migrations/central',
+            '--force' => true,
+        ]);
+
+        Config::set('database.connections.tenant.database', $this->tenantDbPath);
+        DB::purge('tenant');
+        Artisan::call('migrate', [
+            '--database' => 'tenant',
+            '--path' => 'database/migrations/tenant',
+            '--force' => true,
+        ]);
+    }
+
+    protected function tearDown(): void
+    {
+        DB::purge('central');
+        DB::purge('tenant');
+
+        foreach ([$this->centralDbPath, $this->tenantDbPath] as $path) {
+            if (is_file($path)) {
+                @unlink($path);
+            }
+        }
+
+        parent::tearDown();
+    }
+
+    public function test_bulk_csv_import_and_manual_creation_assign_students_to_selected_classes_and_sections(): void
+    {
+        $college = $this->createCollege('Demo Nursing College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('College Admin', 'admin_demo', 'college_admin');
+        [$classA, $classB] = $this->createAcademicClasses($admin->id);
+
+        $csv = implode("\n", [
+            'name,role,identifier,father_name,father_phone,class_code',
+            'Ayesha Khan,student,BSN-2025-101,Tariq Khan,+923001112233,',
+            'Hira Malik,student,BSN-2025-102,Salman Malik,+923004445566,BSN-2025-S1-B',
+        ]);
+
+        $file = UploadedFile::fake()->createWithContent('students.csv', $csv);
+
+        $previewResponse = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/users/import/preview', [
+                'file' => $file,
+                'default_academic_class_id' => $classA->id,
+            ]);
+
+        $previewResponse->assertOk();
+        $previewResponse->assertSee('Target Class & Section');
+        $previewResponse->assertSee('BSN Semester 1 — Section A (Sec A)');
+        $previewResponse->assertSee('BSN Semester 1 — Section B (Sec B)');
+
+        $confirmResponse = $this->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/users/import/confirm');
+
+        $confirmResponse->assertOk();
+
+        $student1 = Student::whereHas('user', fn ($q) => $q->where('name', 'Ayesha Khan'))->firstOrFail();
+        $student2 = Student::whereHas('user', fn ($q) => $q->where('name', 'Hira Malik'))->firstOrFail();
+
+        $this->assertTrue(
+            AcademicClassMembership::where('academic_class_id', $classA->id)
+                ->where('student_id', $student1->id)
+                ->where('status', 'active')
+                ->exists()
+        );
+
+        $this->assertTrue(
+            AcademicClassMembership::where('academic_class_id', $classB->id)
+                ->where('student_id', $student2->id)
+                ->where('status', 'active')
+                ->exists()
+        );
+
+        // Also test manual single student creation directly into Section B
+        $manualResponse = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/users', [
+                'name' => 'Zainab Bibi',
+                'role' => 'student',
+                'identifier' => 'BSN-2025-103',
+                'identifier_type' => 'roll_number',
+                'father_name' => 'Imran Ali',
+                'academic_class_id' => $classB->id,
+            ]);
+
+        $manualResponse->assertRedirect();
+        $student3 = Student::whereHas('user', fn ($q) => $q->where('name', 'Zainab Bibi'))->firstOrFail();
+        $this->assertTrue(
+            AcademicClassMembership::where('academic_class_id', $classB->id)
+                ->where('student_id', $student3->id)
+                ->where('status', 'active')
+                ->exists()
+        );
+
+        // Verify class & section directory filters & All-in-One display
+        $secAResponse = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get("http://demo.test/admin/users?role=student&academic_class_id={$classA->id}");
+        $secAResponse->assertOk();
+        $secAResponse->assertSee('Ayesha Khan');
+        $secAResponse->assertDontSee('Hira Malik');
+
+        $secBResponse = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/users?role=student&section=B');
+        $secBResponse->assertOk();
+        $secBResponse->assertSee('Hira Malik');
+        $secBResponse->assertSee('Zainab Bibi');
+        $secBResponse->assertDontSee('Ayesha Khan');
+        $secBResponse->assertSee('All Data');
+        $secBResponse->assertSee('Att:');
+        $secBResponse->assertSee('Fee:');
+        $secBResponse->assertSee('Results:');
+        $secBResponse->assertSee('parent_bsn-2025-102');
+    }
+
+    public function test_accountant_can_customize_bank_challan_settings_and_edit_invoice_challan_type_and_account(): void
+    {
+        $college = $this->createCollege('Demo Nursing College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $accountant = $this->createTenantUser('Accountant Demo', 'accountant_demo', 'accountant');
+        $studentUser = $this->createTenantUser('Nadia Iqbal', 'bsn-2025-201', 'student');
+
+        $program = Program::create([
+            'code' => 'BSN',
+            'name' => 'BS Nursing (Generic)',
+            'duration_semesters' => 8,
+            'status' => 'active',
+        ]);
+
+        $cohort = Cohort::create([
+            'program_id' => $program->id,
+            'code' => 'BSN-2025',
+            'name' => 'BSN Batch 2025',
+            'starting_year' => 2025,
+            'status' => 'active',
+        ]);
+
+        $student = Student::create([
+            'user_id' => $studentUser->id,
+            'program_id' => $program->id,
+            'cohort_id' => $cohort->id,
+            'academic_status' => 'active',
+            'admission_date' => now()->toDateString(),
+        ]);
+
+        $feeHead = FeeHead::create([
+            'code' => 'TUITION',
+            'name' => 'Tuition Fee',
+            'is_mandatory' => true,
+        ]);
+
+        $structure = FeeStructure::create([
+            'code' => 'BSN-SEM1',
+            'name' => 'BSN Semester 1',
+            'program_id' => $program->id,
+            'cohort_id' => $cohort->id,
+            'status' => 'active',
+        ]);
+
+        $structure->items()->create([
+            'fee_head_id' => $feeHead->id,
+            'amount' => 45000,
+        ]);
+
+        $installment = $structure->installments()->create([
+            'installment_number' => 1,
+            'label' => 'Installment 1',
+            'due_date' => now()->addDays(14)->toDateString(),
+            'percentage' => 100,
+        ]);
+
+        $assignment = StudentFeeAssignment::create([
+            'student_id' => $student->id,
+            'fee_structure_id' => $structure->id,
+            'assigned_by' => $accountant->id,
+            'status' => 'active',
+        ]);
+
+        $invoice = FeeInvoice::create([
+            'invoice_number' => 'CH-2026-9901',
+            'student_fee_assignment_id' => $assignment->id,
+            'student_id' => $student->id,
+            'installment_id' => $installment->id,
+            'challan_type' => 'Tuition Fee',
+            'issue_date' => now()->toDateString(),
+            'due_date' => now()->addDays(14)->toDateString(),
+            'subtotal' => 45000,
+            'discount_amount' => 0,
+            'fine_amount' => 0,
+            'total_amount' => 45000,
+            'status' => 'unpaid',
+            'created_by' => $accountant->id,
+        ]);
+
+        $invoice->items()->create([
+            'fee_head_id' => $feeHead->id,
+            'description' => 'Tuition Fee',
+            'amount' => 45000,
+        ]);
+
+        // 1. Update college-wide bank/challan defaults
+        $settingsResponse = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($accountant, 'tenant')
+            ->post('http://demo.test/admin/finance/challan-settings', [
+                'default_challan_type' => 'Semester Fee',
+                'bank_name' => 'Meezan Bank Limited',
+                'account_title' => 'Demo Nursing College Official',
+                'account_number' => '0301-0109988776',
+                'branch_code' => '0301',
+                'iban' => 'PK36MEZN0003010109988776',
+                'late_fee_amount' => 750,
+                'instructions' => "Present challan at Meezan Bank.\nUpload paid slip in portal.",
+            ]);
+
+        $settingsResponse->assertRedirect();
+        $savedSettings = FinanceChallanSetting::first();
+        $this->assertNotNull($savedSettings);
+        $this->assertSame('Meezan Bank Limited', $savedSettings->bank_name);
+        $this->assertSame('0301-0109988776', $savedSettings->account_number);
+
+        // 2. Override a specific invoice's challan type & bank account
+        $editResponse = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($accountant, 'tenant')
+            ->patch("http://demo.test/admin/finance/invoices/{$invoice->id}", [
+                'challan_type' => 'Hostel & Clinical Fee',
+                'due_date' => now()->addDays(21)->toDateString(),
+                'bank_name' => 'HBL Islamic Banking',
+                'account_number' => '1122-79005544-03',
+                'branch_code' => '1122',
+                'notes' => 'Hostel wing B deposit counter only.',
+            ]);
+
+        $editResponse->assertRedirect();
+
+        // 3. Render the 3-copy printable challan and confirm customized details replace defaults
+        $challanResponse = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($accountant, 'tenant')
+            ->get("http://demo.test/admin/finance/invoices/{$invoice->id}/challan");
+
+        $challanResponse->assertOk();
+        $challanResponse->assertSee('Hostel &amp; Clinical Fee', false);
+        $challanResponse->assertSee('HBL Islamic Banking');
+        $challanResponse->assertSee('1122-79005544-03');
+        $challanResponse->assertSee('1122');
+        $challanResponse->assertSee('Hostel wing B deposit counter only.');
+        $challanResponse->assertSee('+750 Late Fee');
+        $challanResponse->assertSee('PKR 45,750.00');
+    }
+
+    private function createAcademicClasses(int $creatorId): array
+    {
+        $department = Department::create([
+            'code' => 'NURS',
+            'name' => 'Department of Nursing',
+            'status' => 'active',
+        ]);
+
+        $program = Program::create([
+            'department_id' => $department->id,
+            'code' => 'BSN',
+            'name' => 'BS Nursing (Generic)',
+            'duration_semesters' => 8,
+            'status' => 'active',
+        ]);
+
+        $session = AcademicSession::create([
+            'code' => '2025-2026',
+            'name' => 'Academic Year 2025-2026',
+            'starts_on' => '2025-01-01',
+            'ends_on' => '2026-12-31',
+            'status' => 'active',
+        ]);
+
+        $term = AcademicTerm::create([
+            'program_id' => $program->id,
+            'academic_session_id' => $session->id,
+            'semester_number' => 1,
+            'starts_on' => '2025-01-10',
+            'ends_on' => '2025-06-30',
+            'status' => 'active',
+        ]);
+
+        $cohort = Cohort::create([
+            'program_id' => $program->id,
+            'code' => 'BSN-2025',
+            'name' => 'BSN Batch 2025',
+            'starting_year' => 2025,
+            'status' => 'active',
+        ]);
+
+        $classA = AcademicClass::create([
+            'class_code' => 'BSN-2025-S1-A',
+            'name' => 'BSN Semester 1 — Section A',
+            'program_id' => $program->id,
+            'academic_term_id' => $term->id,
+            'cohort_id' => $cohort->id,
+            'section' => 'A',
+            'capacity' => 60,
+            'status' => 'active',
+            'created_by' => $creatorId,
+        ]);
+
+        $classB = AcademicClass::create([
+            'class_code' => 'BSN-2025-S1-B',
+            'name' => 'BSN Semester 1 — Section B',
+            'program_id' => $program->id,
+            'academic_term_id' => $term->id,
+            'cohort_id' => $cohort->id,
+            'section' => 'B',
+            'capacity' => 60,
+            'status' => 'active',
+            'created_by' => $creatorId,
+        ]);
+
+        return [$classA, $classB];
+    }
+
+    private function createCollege(string $name, string $slug, string $host, string $tenantDbPath): College
+    {
+        $uuid = (string) Str::uuid();
+        $college = College::create([
+            'tenant_uuid' => $uuid,
+            'name' => $name,
+            'slug' => $slug,
+            'status' => 'active',
+            'plan_key' => 'standard',
+            'timezone' => 'Asia/Karachi',
+            'locale' => 'en',
+        ]);
+
+        CollegeDomain::create([
+            'college_id' => $college->id,
+            'hostname' => $host,
+            'type' => 'custom',
+            'is_primary' => true,
+            'verified_at' => now(),
+        ]);
+
+        TenantDatabase::create([
+            'college_id' => $college->id,
+            'database_name' => $tenantDbPath,
+            'role_name' => 'role_'.$slug,
+            'encrypted_credentials' => Crypt::encryptString(json_encode([
+                'host' => '127.0.0.1',
+                'port' => '5433',
+                'database' => $tenantDbPath,
+                'username' => 'test',
+                'password' => 'test',
+            ], JSON_THROW_ON_ERROR)),
+            'schema_version' => '1.0.0',
+            'status' => 'ready',
+        ]);
+
+        Config::set('database.connections.tenant.database', $tenantDbPath);
+        DB::purge('tenant');
+        DB::connection('tenant')->table('tenant_meta')->insert([
+            'id' => 1,
+            'tenant_uuid' => $uuid,
+            'college_name' => $name,
+            'schema_version' => '1.0.0',
+            'created_at' => now(),
+        ]);
+
+        return $college;
+    }
+
+    private function connectTenant(string $tenantDbPath): void
+    {
+        Config::set('database.connections.tenant.driver', 'sqlite');
+        Config::set('database.connections.tenant.database', $tenantDbPath);
+        DB::purge('tenant');
+        DB::reconnect('tenant');
+    }
+
+    private function createTenantUser(string $name, string $username, string $roleSlug): TenantUser
+    {
+        $user = TenantUser::create([
+            'public_id' => (string) Str::uuid(),
+            'name' => $name,
+            'username' => $username,
+            'email' => "{$username}@example.com",
+            'password' => Hash::make('secret123'),
+            'status' => 'active',
+        ]);
+
+        $role = Role::query()->where('slug', $roleSlug)->firstOrFail();
+        $user->roles()->attach($role->id);
+
+        return $user;
+    }
+}

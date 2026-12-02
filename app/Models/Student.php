@@ -93,5 +93,35 @@ class Student extends Model
             'parent_user_id'
         )->withPivot(['relationship', 'status', 'approved_at'])->withTimestamps();
     }
+
+    public function classMemberships()
+    {
+        return $this->hasMany(AcademicClassMembership::class);
+    }
+
+    public function academicClasses()
+    {
+        return $this->belongsToMany(
+            AcademicClass::class,
+            'academic_class_memberships',
+            'student_id',
+            'academic_class_id'
+        )->withPivot(['joined_on', 'left_on', 'status', 'remarks'])->withTimestamps();
+    }
+
+    public function feeInvoices()
+    {
+        return $this->hasMany(FeeInvoice::class);
+    }
+
+    public function attendanceRecords()
+    {
+        return $this->hasMany(AttendanceRecord::class);
+    }
+
+    public function courseResults()
+    {
+        return $this->hasMany(CourseResult::class);
+    }
 }
 

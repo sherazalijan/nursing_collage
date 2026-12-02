@@ -153,10 +153,22 @@ class TenantUserProvisioner
                 $plainToken = null;
 
                 if ($isStudent) {
+                    $academicClass = null;
+                    if (! empty($profile['academic_class_id'])) {
+                        $academicClass = \App\Models\AcademicClass::with(['program', 'cohort', 'term'])
+                            ->find($profile['academic_class_id']);
+                    } elseif (! empty($profile['class_code'])) {
+                        $academicClass = \App\Models\AcademicClass::with(['program', 'cohort', 'term'])
+                            ->where('class_code', trim((string) $profile['class_code']))
+                            ->first();
+                    }
+
                     $student = Student::create([
                         'user_id' => $user->id,
-                        'program_name' => $profile['program_name'] ?? null,
-                        'cohort_name' => $profile['cohort_name'] ?? null,
+                        'program_id' => $academicClass?->program_id ?? ($profile['program_id'] ?? null),
+                        'cohort_id' => $academicClass?->cohort_id ?? ($profile['cohort_id'] ?? null),
+                        'program_name' => $profile['program_name'] ?: ($academicClass?->program?->name),
+                        'cohort_name' => $profile['cohort_name'] ?: ($academicClass?->cohort?->name),
                         'enrollment_date' => $profile['admission_date'] ?? null,
                         'admission_date' => $profile['admission_date'] ?? null,
                         'admission_number' => $profile['admission_number'] ?? null,
@@ -176,6 +188,33 @@ class TenantUserProvisioner
                         'is_primary' => true,
                         'verified_at' => now(),
                     ]);
+
+                    if ($academicClass) {
+                        \App\Models\AcademicClassMembership::firstOrCreate(
+                            [
+                                'academic_class_id' => $academicClass->id,
+                                'student_id' => $student->id,
+                            ],
+                            [
+                                'joined_on' => now()->toDateString(),
+                                'status' => 'active',
+                                'remarks' => 'Assigned on student creation / import',
+                            ]
+                        );
+
+                        if ($academicClass->academic_term_id) {
+                            \App\Models\StudentEnrollment::firstOrCreate(
+                                [
+                                    'student_id' => $student->id,
+                                    'academic_term_id' => $academicClass->academic_term_id,
+                                ],
+                                [
+                                    'enrolled_at' => now()->toDateString(),
+                                    'status' => 'active',
+                                ]
+                            );
+                        }
+                    }
 
                     // Automatically provision parent account and approved link
                     try {

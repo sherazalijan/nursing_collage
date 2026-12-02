@@ -11,7 +11,8 @@ class FeeInvoice extends Model
 
     protected $fillable = [
         'student_fee_assignment_id', 'student_id', 'installment_id',
-        'invoice_number', 'issue_date', 'due_date',
+        'invoice_number', 'challan_type', 'bank_name', 'account_title',
+        'account_number', 'branch_code', 'notes', 'issue_date', 'due_date',
         'subtotal', 'discount_amount', 'fine_amount',
         'total_amount', 'status', 'created_by',
     ];

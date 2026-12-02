@@ -11,6 +11,7 @@ use App\Models\FeeInvoiceAdjustment;
 use App\Models\FeePayment;
 use App\Models\FeeRefund;
 use App\Models\FeeStructure;
+use App\Models\FinanceChallanSetting;
 use App\Models\Student;
 use App\Models\StudentFeeAssignment;
 use App\Models\StudentScholarship;
@@ -151,6 +152,7 @@ class FinanceController extends Controller
             'cohorts' => Cohort::orderBy('name')->get(),
             'invoices' => (clone $query)->latest()->paginate(30)->withQueryString(),
             'financeFilters' => $filters,
+            'challanSetting' => FinanceChallanSetting::current($request->attributes->get('tenant')?->name),
             'financeAnalytics' => [
                 'invoice_count' => $rows->count(),
                 'billed' => round($rows->sum('total'), 2),
@@ -357,6 +359,7 @@ class FinanceController extends Controller
             'student_id' => ['required', 'exists:tenant.students,id'],
             'fee_structure_id' => ['required', 'exists:tenant.fee_structures,id'],
             'academic_session_id' => ['nullable', 'exists:tenant.academic_sessions,id'],
+            'challan_type' => ['nullable', 'string', 'max:120'],
         ]);
 
         DB::connection('tenant')->transaction(function () use ($data) {
@@ -370,7 +373,8 @@ class FinanceController extends Controller
             $this->provisionStudentFeeInvoices(
                 $student,
                 $structure,
-                $data['academic_session_id'] ?? null
+                $data['academic_session_id'] ?? null,
+                $data['challan_type'] ?? null
             );
         });
 
@@ -386,6 +390,7 @@ class FinanceController extends Controller
             'cohort_id' => ['required', 'exists:tenant.cohorts,id'],
             'fee_structure_id' => ['required', 'exists:tenant.fee_structures,id'],
             'academic_session_id' => ['nullable', 'exists:tenant.academic_sessions,id'],
+            'challan_type' => ['nullable', 'string', 'max:120'],
         ]);
 
         $assignedCount = 0;
@@ -434,7 +439,8 @@ class FinanceController extends Controller
                 $this->provisionStudentFeeInvoices(
                     $student,
                     $structure,
-                    $data['academic_session_id'] ?? null
+                    $data['academic_session_id'] ?? null,
+                    $data['challan_type'] ?? null
                 );
                 $assignedCount++;
             }
@@ -446,7 +452,7 @@ class FinanceController extends Controller
         );
     }
 
-    private function provisionStudentFeeInvoices(Student $student, FeeStructure $structure, ?int $academicSessionId = null): void
+    private function provisionStudentFeeInvoices(Student $student, FeeStructure $structure, ?int $academicSessionId = null, ?string $challanType = null): void
     {
         if ($structure->status !== 'active') {
             throw new RuntimeException('This fee structure is not active.');
@@ -492,6 +498,7 @@ class FinanceController extends Controller
             ->latest()->first();
 
         $baseItems = $structure->items;
+        $resolvedChallanType = trim((string) $challanType) ?: null;
 
         foreach ($structure->installments as $installment) {
             $percentage = (float) $installment->percentage;
@@ -528,6 +535,7 @@ class FinanceController extends Controller
                 'student_id' => $student->id,
                 'installment_id' => $installment->id,
                 'invoice_number' => $invoiceNumber,
+                'challan_type' => $resolvedChallanType,
                 'issue_date' => today(),
                 'due_date' => $installment->due_date ?? today()->addDays(30),
                 'subtotal' => round($subtotal, 2),
@@ -801,6 +809,65 @@ class FinanceController extends Controller
     }
 
     /**
+     * Save college-wide default bank account, challan type, late fee, and print instructions.
+     */
+    public function updateChallanSettings(Request $request)
+    {
+        $data = $request->validate([
+            'default_challan_type' => ['required', 'string', 'max:120'],
+            'bank_name' => ['required', 'string', 'max:160'],
+            'account_title' => ['nullable', 'string', 'max:190'],
+            'account_number' => ['required', 'string', 'max:100'],
+            'branch_code' => ['nullable', 'string', 'max:40'],
+            'iban' => ['nullable', 'string', 'max:60'],
+            'late_fee_amount' => ['required', 'numeric', 'min:0', 'max:100000'],
+            'instructions' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $setting = FinanceChallanSetting::query()->first();
+        $payload = [
+            ...$data,
+            'updated_by' => Auth::guard('tenant')->id(),
+        ];
+
+        if ($setting) {
+            $setting->update($payload);
+        } else {
+            FinanceChallanSetting::create($payload);
+        }
+
+        return back()->with('status', 'Bank account & challan settings updated.');
+    }
+
+    /**
+     * Edit an individual challan's type, bank account overrides, due date, or notes.
+     */
+    public function updateInvoice(Request $request, FeeInvoice $invoice)
+    {
+        $data = $request->validate([
+            'challan_type' => ['nullable', 'string', 'max:120'],
+            'due_date' => ['nullable', 'date'],
+            'bank_name' => ['nullable', 'string', 'max:160'],
+            'account_title' => ['nullable', 'string', 'max:190'],
+            'account_number' => ['nullable', 'string', 'max:100'],
+            'branch_code' => ['nullable', 'string', 'max:40'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $invoice->update([
+            'challan_type' => filled($data['challan_type'] ?? null) ? trim($data['challan_type']) : null,
+            'due_date' => $data['due_date'] ?? $invoice->due_date,
+            'bank_name' => filled($data['bank_name'] ?? null) ? trim($data['bank_name']) : null,
+            'account_title' => filled($data['account_title'] ?? null) ? trim($data['account_title']) : null,
+            'account_number' => filled($data['account_number'] ?? null) ? trim($data['account_number']) : null,
+            'branch_code' => filled($data['branch_code'] ?? null) ? trim($data['branch_code']) : null,
+            'notes' => filled($data['notes'] ?? null) ? trim($data['notes']) : null,
+        ]);
+
+        return back()->with('status', "Challan {$invoice->invoice_number} details updated.");
+    }
+
+    /**
      * View or download a 3-copy bank fee challan for an invoice.
      */
     public function challan(Request $request, FeeInvoice $invoice)
@@ -811,11 +878,13 @@ class FinanceController extends Controller
         ]);
 
         $college = request()->attributes->get('tenant');
+        $challanSetting = FinanceChallanSetting::current($college?->name);
 
         if ($request->query('pdf') === '1') {
             $pdf = Pdf::loadView('admin.finance.challan', [
                 'college' => $college,
                 'invoice' => $invoice,
+                'challanSetting' => $challanSetting,
             ])->setPaper('a4', 'landscape');
 
             return $pdf->download("challan-{$invoice->invoice_number}.pdf");
@@ -824,6 +893,7 @@ class FinanceController extends Controller
         return view('admin.finance.challan', [
             'college' => $college,
             'invoice' => $invoice,
+            'challanSetting' => $challanSetting,
         ]);
     }
 }

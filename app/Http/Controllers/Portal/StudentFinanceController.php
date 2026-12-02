@@ -49,11 +49,13 @@ class StudentFinanceController extends Controller
         ]);
 
         $college = request()->attributes->get('tenant');
+        $challanSetting = \App\Models\FinanceChallanSetting::current($college?->name);
 
         if ($request->query('pdf') === '1') {
             $pdf = Pdf::loadView('admin.finance.challan', [
                 'college' => $college,
                 'invoice' => $invoice,
+                'challanSetting' => $challanSetting,
             ])->setPaper('a4', 'landscape');
 
             return $pdf->download("challan-{$invoice->invoice_number}.pdf");
@@ -62,6 +64,7 @@ class StudentFinanceController extends Controller
         return view('admin.finance.challan', [
             'college' => $college,
             'invoice' => $invoice,
+            'challanSetting' => $challanSetting,
         ]);
     }
 }

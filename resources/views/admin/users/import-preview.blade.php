@@ -1,73 +1,72 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Import Preview | NEXUS</title>
-    <style>
-        body{font-family:Arial;background:#f4f5f7;color:#20242b;padding:25px}
-        main{max-width:1100px;margin:20px auto;background:white;padding:25px;border-radius:12px}
-        table{width:100%;border-collapse:collapse;font-size:14px}
-        th,td{text-align:left;padding:11px;border-bottom:1px solid #eee}
-        .error{color:#b42318}.ok{color:#18733a}
-        button,a{display:inline-block;padding:12px 17px;background:#20242b;color:white;border:0;border-radius:7px;text-decoration:none;cursor:pointer}
-        .muted{color:#697386}
-        .scroll{overflow-x:auto}
-    </style>
-</head>
-<body>
-<main>
-    <h1>Review import</h1>
-    <p class="ok"><strong>{{ count($valid) }} valid rows</strong></p>
-    <p class="error"><strong>{{ count($invalid) }} rows with errors</strong></p>
+@extends('layouts.tenant')
 
-    <h2>Valid accounts</h2>
-    <div class="scroll">
+@section('title', 'Review Bulk Import | NEXUS')
+@section('crumb', 'Administration / Bulk Import Preview')
+
+@section('content')
+<div class="panel" style="margin-bottom:18px;">
+    <h1 style="font-size:21px;font-weight:800;margin:0 0 8px;">Review Bulk Student &amp; User Import</h1>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;">
+        <span style="color:#059669;font-weight:700;">✓ {{ count($valid) }} valid rows ready</span>
+        <span style="color:#dc2626;font-weight:700;">✕ {{ count($invalid) }} rows with errors</span>
+        @if(!empty($defaultClassLabel))
+            <span style="background:#eff6ff;color:#1d4ed8;padding:2px 10px;border-radius:12px;font-weight:700;">
+                🏫 Default Target Class: {{ $defaultClassLabel }}
+            </span>
+        @endif
+    </div>
+</div>
+
+<section class="panel" style="margin-bottom:18px;">
+    <h2 style="font-size:16px;font-weight:750;margin:0 0 12px;">Valid Accounts</h2>
+    <div class="table-wrap">
         <table>
-            <thead><tr><th>CSV row</th><th>Name</th><th>Username</th><th>Role</th><th>Identifier</th></tr></thead>
+            <thead><tr><th>CSV Row</th><th>Name</th><th>Username</th><th>Role</th><th>Identifier</th><th>Target Class &amp; Section</th></tr></thead>
             <tbody>
             @foreach($valid as $row)
                 <tr>
                     <td>{{ $row['line'] }}</td>
-                    <td>{{ $row['data']['name'] }}</td>
-                    <td>{{ $row['data']['username'] }}</td>
-                    <td>{{ $row['data']['role'] }}</td>
-                    <td>{{ $row['data']['identifier'] }}</td>
+                    <td><strong>{{ $row['data']['name'] }}</strong></td>
+                    <td><code>{{ $row['data']['username'] }}</code></td>
+                    <td>{{ ucfirst($row['data']['role']) }}</td>
+                    <td>{{ $row['data']['identifier'] ?: '—' }}</td>
+                    <td>{{ $row['data']['resolved_class_label'] ?? '—' }}</td>
                 </tr>
             @endforeach
             </tbody>
         </table>
     </div>
+</section>
 
-    @if(count($invalid))
-        <h2 class="error">Rows requiring correction</h2>
-        <div class="scroll">
-            <table>
-                <thead><tr><th>CSV row</th><th>Username</th><th>Problems</th></tr></thead>
-                <tbody>
-                @foreach($invalid as $row)
-                    <tr>
-                        <td>{{ $row['line'] }}</td>
-                        <td>{{ $row['data']['username'] ?? '—' }}</td>
-                        <td class="error">{{ implode(' ', $row['errors']) }}</td>
-                    </tr>
-                @endforeach
-                </tbody>
-            </table>
-        </div>
-    @endif
+@if(count($invalid))
+<section class="panel" style="margin-bottom:18px;border-color:#fecaca;">
+    <h2 style="font-size:16px;font-weight:750;color:#b91c1c;margin:0 0 12px;">Rows Requiring Correction</h2>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>CSV Row</th><th>Username</th><th>Problems</th></tr></thead>
+            <tbody>
+            @foreach($invalid as $row)
+                <tr>
+                    <td>{{ $row['line'] }}</td>
+                    <td>{{ $row['data']['username'] ?? '—' }}</td>
+                    <td style="color:#b91c1c;">{{ implode(' ', $row['errors']) }}</td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table>
+    </div>
+</section>
+@endif
 
+<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
     @if(count($valid))
         <form method="POST" action="{{ route('tenant.admin.users.import.confirm') }}">
             @csrf
-            <p class="muted">Only the valid rows above will be created. Each account gets a one-time activation link.</p>
-            <button type="submit">Confirm and create {{ count($valid) }} accounts</button>
+            <button type="submit" class="btn green">✓ Confirm &amp; Create {{ count($valid) }} Accounts</button>
         </form>
     @else
-        <p class="error">No valid accounts to import. Correct the CSV and upload it again.</p>
+        <span style="color:#b91c1c;font-weight:700;">No valid accounts to import. Correct the CSV and upload again.</span>
     @endif
-
-    <p><a href="{{ route('tenant.admin.users.import') }}">Cancel / upload another file</a></p>
-</main>
-</body>
-</html>
+    <a href="{{ route('tenant.admin.users.import') }}" class="btn gray">← Cancel / Upload Another File</a>
+</div>
+@endsection

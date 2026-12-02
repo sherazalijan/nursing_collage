@@ -156,10 +156,12 @@
     </details>
 
     <section class="info-card">
-        <h2>Personal & Admission Information</h2>
+        <h2>Personal, Class &amp; Admission Information</h2>
+        @php $activeClass = $student->classMemberships->first()?->academicClass; @endphp
         <div class="info-grid">
             <div class="field"><label>Full name</label><strong>{{ $user?->name ?? '—' }}</strong></div>
             <div class="field"><label>Roll / Username</label><strong>{{ $roll }}</strong></div>
+            <div class="field"><label>Active Class &amp; Section</label><strong>{{ $activeClass ? "{$activeClass->name} (Section {$activeClass->section})" : 'Not assigned yet' }}</strong></div>
             <div class="field"><label>Admission number</label><strong>{{ $student->admission_number ?? '—' }}</strong></div>
             <div class="field"><label>Email</label><strong>{{ $user?->email ?? '—' }}</strong></div>
             <div class="field"><label>Student phone</label><strong>{{ $user?->phone ?? '—' }}</strong></div>
@@ -172,6 +174,60 @@
             <div class="field"><label>Admission date</label><strong>{{ $student->admission_date?->format('d M Y') ?? '—' }}</strong></div>
         </div>
         <div class="field" style="margin-top:14px;"><label>Address</label><strong>{{ $student->address ?? '—' }}</strong></div>
+    </section>
+
+    <section class="info-card">
+        <h2>💳 Fee Challans &amp; Payment History</h2>
+        @if(($invoices ?? collect())->isNotEmpty())
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Challan #</th><th>Type</th><th>Due Date</th><th>Total</th><th>Paid</th><th>Balance</th><th>Status</th><th>Action</th></tr></thead>
+                    <tbody>
+                    @foreach($invoices as $inv)
+                        <tr>
+                            <td><strong>{{ $inv->invoice_number }}</strong></td>
+                            <td>{{ $inv->challan_type ?: 'Semester Tuition Fee Challan' }}</td>
+                            <td>{{ $inv->due_date->format('d M Y') }}</td>
+                            <td>PKR {{ number_format((float)$inv->total_amount, 2) }}</td>
+                            <td style="color:#059669;font-weight:600">PKR {{ number_format((float)$inv->paid_amount, 2) }}</td>
+                            <td style="font-weight:700;color:{{ $inv->balance > 0 ? '#dc2626' : '#059669' }}">PKR {{ number_format($inv->balance, 2) }}</td>
+                            <td><span class="tag">{{ strtoupper($inv->status) }}</span></td>
+                            <td>
+                                <a href="{{ route('tenant.finance.invoices.challan', $inv) }}" target="_blank" class="btn sm" style="padding:4px 8px;font-size:11px;">🖨️ Challan</a>
+                            </td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @else
+            <p style="color:var(--muted);font-size:13px;">No fee challans issued for this student yet.</p>
+        @endif
+    </section>
+
+    <section class="info-card">
+        <h2>🏆 Examination Results</h2>
+        @if($student->courseResults->isNotEmpty())
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Subject</th><th>Semester</th><th>Marks</th><th>Percentage</th><th>Grade</th><th>Status</th></tr></thead>
+                    <tbody>
+                    @foreach($student->courseResults as $res)
+                        <tr>
+                            <td><strong>{{ $res->offering?->subject?->name ?? 'Subject' }}</strong></td>
+                            <td>Semester {{ $res->offering?->term?->semester_number ?? '—' }}</td>
+                            <td>{{ $res->total_marks }} / {{ $res->total_possible }}</td>
+                            <td><strong>{{ $res->percentage }}%</strong></td>
+                            <td><span class="tag">{{ $res->grade }}</span></td>
+                            <td>{{ ucfirst($res->status) }} ({{ $res->is_pass ? 'Pass' : 'Fail' }})</td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @else
+            <p style="color:var(--muted);font-size:13px;">No examination results recorded for this student yet.</p>
+        @endif
     </section>
 
     <section class="info-card">

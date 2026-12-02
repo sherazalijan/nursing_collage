@@ -160,6 +160,17 @@
                     <label>Admission Number</label>
                     <input name="admission_number" value="{{ old('admission_number') }}" placeholder="ADM-001">
                 </div>
+                <div class="form-group">
+                    <label>Assign to Class &amp; Section (Optional)</label>
+                    <select name="academic_class_id">
+                        <option value="">-- Optional class / section --</option>
+                        @foreach($academicClasses ?? [] as $cls)
+                            <option value="{{ $cls->id }}" @selected(old('academic_class_id') == $cls->id)>
+                                {{ $cls->name }} — Sec {{ $cls->section }} ({{ $cls->class_code }})
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
             </div>
             <div style="display:flex;gap:10px;align-items:center">
                 <button type="submit" class="btn sm">Create Account & Auto-Link Parent</button>
@@ -171,13 +182,15 @@
     <!-- Role Filter Tabs -->
     @php
         $currentRole = request('role');
+        $currentClassId = request('academic_class_id');
+        $currentSection = request('section');
     @endphp
     <div class="tab-bar">
-        <a href="{{ route('tenant.admin.users.index') }}" class="tab-item {{ empty($currentRole) ? 'active' : '' }}">
+        <a href="{{ route('tenant.admin.users.index') }}" class="tab-item {{ empty($currentRole) && empty($currentClassId) && empty($currentSection) ? 'active' : '' }}">
             All Accounts ({{ number_format($totalUserCount) }})
         </a>
-        <a href="{{ route('tenant.admin.users.index', ['role' => 'student']) }}" class="tab-item {{ $currentRole === 'student' ? 'active' : '' }}">
-            🎓 Students ({{ number_format($studentCount) }})
+        <a href="{{ route('tenant.admin.users.index', ['role' => 'student']) }}" class="tab-item {{ $currentRole === 'student' && empty($currentClassId) ? 'active' : '' }}">
+            🎓 All Students ({{ number_format($studentCount) }})
         </a>
         <a href="{{ route('tenant.admin.users.index', ['role' => 'teacher']) }}" class="tab-item {{ $currentRole === 'teacher' ? 'active' : '' }}">
             🧑‍🏫 Faculty ({{ number_format($staffCount) }})
@@ -190,9 +203,21 @@
         </a>
     </div>
 
+    @if(($academicClasses ?? collect())->isNotEmpty())
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
+            <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin-right:4px;">🏫 Classes &amp; Sections:</span>
+            @foreach($academicClasses as $cls)
+                <a href="{{ route('tenant.admin.users.index', ['role' => 'student', 'academic_class_id' => $cls->id]) }}"
+                   style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:14px;text-decoration:none;border:1px solid {{ (string)$currentClassId === (string)$cls->id ? '#2563eb' : '#cbd5e1' }};background:{{ (string)$currentClassId === (string)$cls->id ? '#2563eb' : '#fff' }};color:{{ (string)$currentClassId === (string)$cls->id ? '#fff' : '#334155' }};">
+                    {{ $cls->name }} (Sec {{ $cls->section }}) · {{ $cls->active_students_count }}
+                </a>
+            @endforeach
+        </div>
+    @endif
+
     <!-- Search & Filter Form -->
     <div class="panel">
-        <form method="GET" action="{{ route('tenant.admin.users.index') }}" class="filter-grid">
+        <form method="GET" action="{{ route('tenant.admin.users.index') }}" class="filter-grid" style="grid-template-columns:2fr 1fr 1fr 1fr 1fr auto;">
             @if($currentRole)
                 <input type="hidden" name="role" value="{{ $currentRole }}">
             @endif
@@ -200,18 +225,28 @@
                 <input type="text" name="search" class="search-input" value="{{ request('search') }}" placeholder="Search name, roll number, admission no, phone, father name...">
             </div>
             <div>
-                <select name="program" class="filter-select">
-                    <option value="">All Programs</option>
-                    @foreach($programs as $p)
-                        <option value="{{ $p->code }}" @selected(request('program') === $p->code || request('program') === $p->name)>{{ $p->name }} ({{ $p->code }})</option>
+                <select name="academic_class_id" class="filter-select">
+                    <option value="">All Classes</option>
+                    @foreach($academicClasses ?? [] as $cls)
+                        <option value="{{ $cls->id }}" @selected((string)$currentClassId === (string)$cls->id)>
+                            {{ $cls->name }} — Sec {{ $cls->section }}
+                        </option>
                     @endforeach
                 </select>
             </div>
             <div>
-                <select name="cohort" class="filter-select">
-                    <option value="">All Batches</option>
-                    @foreach($cohorts as $c)
-                        <option value="{{ $c->name }}" @selected(request('cohort') === $c->name || request('cohort') === $c->code)>{{ $c->name }}</option>
+                <select name="section" class="filter-select">
+                    <option value="">All Sections</option>
+                    @foreach($sections ?? [] as $sec)
+                        <option value="{{ $sec }}" @selected($currentSection === $sec)>Section {{ $sec }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <select name="program" class="filter-select">
+                    <option value="">All Programs</option>
+                    @foreach($programs as $p)
+                        <option value="{{ $p->code }}" @selected(request('program') === $p->code || request('program') === $p->name)>{{ $p->name }} ({{ $p->code }})</option>
                     @endforeach
                 </select>
             </div>
@@ -225,7 +260,7 @@
             </div>
             <div style="display:flex;gap:6px">
                 <button type="submit" class="btn sm">Search</button>
-                @if(request()->hasAny(['search', 'program', 'cohort', 'status']))
+                @if(request()->hasAny(['search', 'program', 'cohort', 'status', 'academic_class_id', 'section']))
                     <a href="{{ route('tenant.admin.users.index', array_filter(['role' => $currentRole])) }}" class="btn gray sm">Clear</a>
                 @endif
             </div>
@@ -241,10 +276,10 @@
                     <tr>
                         <th>User / Student</th>
                         <th>Roll / Username</th>
-                        <th>Program & Batch</th>
-                        <th>Father & Parent Contact</th>
-                        <th>Roles</th>
-                        <th>Status</th>
+                        <th>Class, Section &amp; Batch</th>
+                        <th>All-in-One: Attendance · Fees · Results</th>
+                        <th>Father &amp; Parent Access</th>
+                        <th>Roles &amp; Status</th>
                         <th style="text-align:right">Actions</th>
                     </tr>
                 </thead>
@@ -255,9 +290,20 @@
                             $primaryRoll = $student?->identifiers?->firstWhere('type', 'roll_number')?->value ?? $user->username;
                             $progName = $student?->program?->name ?? ($student?->program_name ?? '—');
                             $cohortName = $student?->cohort?->name ?? ($student?->cohort_name ?? '—');
+                            $activeClass = $student?->classMemberships?->first()?->academicClass;
                             $fatherPhone = $student?->father_phone ?: ($user->phone ?: null);
                             $cleanPhone = \App\Support\WhatsAppHelper::cleanPhone($fatherPhone);
-                            $isStudent = $user->roles->contains('slug', 'student');
+                            $approvedParentLink = $student?->parentLinks?->firstWhere('status', 'approved');
+
+                            $attTotal = $student ? $student->attendanceRecords->count() : 0;
+                            $attPresent = $student ? $student->attendanceRecords->whereIn('status', ['present', 'late'])->count() : 0;
+                            $attRate = $attTotal > 0 ? round(($attPresent / $attTotal) * 100, 1) : null;
+
+                            $feeBilled = $student ? (float) $student->feeInvoices->sum('total_amount') : 0.0;
+                            $feePaid = $student ? (float) $student->feeInvoices->sum('paid_amount') : 0.0;
+                            $feeBal = max(0, round($feeBilled - $feePaid, 2));
+
+                            $resultsCount = $student ? $student->courseResults->count() : 0;
                         @endphp
                         <tr>
                             <td>
@@ -274,21 +320,44 @@
                                 @endif
                             </td>
                             <td>
+                                @if($activeClass)
+                                    <span style="display:inline-block;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;padding:2px 7px;border-radius:10px;font-size:10.5px;font-weight:700;margin-bottom:3px;">
+                                        🏫 {{ $activeClass->name }} · Sec {{ $activeClass->section }}
+                                    </span><br>
+                                @endif
                                 <strong>{{ $progName }}</strong><br>
                                 <small style="color:var(--muted)">{{ $cohortName }}</small>
+                            </td>
+                            <td style="font-size:11.5px;line-height:1.55;">
+                                @if($student)
+                                    <div>📋 Att: <strong>{{ $attRate !== null ? $attRate.'%' : '—' }}</strong> <small style="color:var(--muted)">({{ $attPresent }}/{{ $attTotal }})</small></div>
+                                    <div>💳 Fee:
+                                        @if($feeBilled > 0)
+                                            <strong style="color:{{ $feeBal > 0 ? '#dc2626' : '#059669' }};">{{ $feeBal > 0 ? 'Due PKR '.number_format($feeBal, 0) : 'Paid (PKR '.number_format($feePaid, 0).')' }}</strong>
+                                        @else
+                                            <span style="color:var(--muted)">No invoice</span>
+                                        @endif
+                                    </div>
+                                    <div>🏆 Results: <strong>{{ $resultsCount }}</strong> published</div>
+                                @else
+                                    <span style="color:var(--muted)">Staff / Non-Student</span>
+                                @endif
                             </td>
                             <td>
                                 @if($student?->father_name)
                                     <span>{{ $student->father_name }}</span><br>
                                 @endif
+                                @if($approvedParentLink?->parent)
+                                    <small style="color:#047857;font-weight:700;">👨‍👩‍👧 {{ $approvedParentLink->parent->username }}</small><br>
+                                @endif
                                 @if($fatherPhone)
-                                    <small style="color:#475569">{{ $fatherPhone }}</small><br>
+                                    <small style="color:#475569">{{ $fatherPhone }}</small>
                                     @if($cleanPhone)
-                                        <a href="https://wa.me/{{ $cleanPhone }}?text={{ urlencode('Assalam-o-Alaikum, updates regarding ' . $user->name . ' (' . ($primaryRoll ?? '') . ') from ' . ($college->name ?? 'College') . '.') }}" target="_blank" class="wa-btn">
+                                        · <a href="https://wa.me/{{ $cleanPhone }}?text={{ urlencode('Assalam-o-Alaikum, updates regarding ' . $user->name . ' (' . ($primaryRoll ?? '') . ') from ' . ($college->name ?? 'College') . '.') }}" target="_blank" class="wa-btn">
                                             📲 WhatsApp
                                         </a>
                                     @endif
-                                @else
+                                @elseif(!$student?->father_name && !$approvedParentLink)
                                     <span style="color:var(--muted)">—</span>
                                 @endif
                             </td>
@@ -304,19 +373,19 @@
                                     @endphp
                                     <span class="tag {{ $tagClass }}">{{ $role->name }}</span>
                                 @endforeach
-                            </td>
-                            <td>
-                                @if($user->status === 'active')
-                                    <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;background:#ecfdf5;color:#047857">Active</span>
-                                @elseif($user->status === 'pending_activation')
-                                    <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;background:#fffbeb;color:#b45309">Pending</span>
-                                @else
-                                    <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;background:#fef2f2;color:#b91c1c">{{ ucfirst($user->status) }}</span>
-                                @endif
+                                <div style="margin-top:4px;">
+                                    @if($user->status === 'active')
+                                        <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:10.5px;font-weight:700;background:#ecfdf5;color:#047857">Active</span>
+                                    @elseif($user->status === 'pending_activation')
+                                        <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:10.5px;font-weight:700;background:#fffbeb;color:#b45309">Pending</span>
+                                    @else
+                                        <span style="display:inline-block;padding:2px 8px;border-radius:10px;font-size:10.5px;font-weight:700;background:#fef2f2;color:#b91c1c">{{ ucfirst($user->status) }}</span>
+                                    @endif
+                                </div>
                             </td>
                             <td style="text-align:right;white-space:nowrap">
                                 @if($student)
-                                    <a href="{{ route('tenant.admin.students.show', $student->id) }}" class="btn sm" style="padding:4px 9px;font-size:11px">Profile →</a>
+                                    <a href="{{ route('tenant.admin.students.show', $student->id) }}" class="btn sm" style="padding:4px 9px;font-size:11px">All Data →</a>
                                     <a href="{{ route('tenant.admin.students.id-card', $student->id) }}" target="_blank" class="btn gray sm" style="padding:4px 9px;font-size:11px">🪪 ID Card</a>
                                 @else
                                     <span style="color:var(--muted);font-size:11px">—</span>

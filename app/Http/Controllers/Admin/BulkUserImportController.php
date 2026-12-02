@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicClass;
 use App\Models\Role;
 use App\Models\StudentIdentifier;
 use App\Models\TenantUser;
@@ -15,7 +16,12 @@ class BulkUserImportController extends Controller
 {
     public function show()
     {
-        return view('admin.users.import');
+        $academicClasses = AcademicClass::with(['program', 'term', 'cohort'])
+            ->where('status', 'active')
+            ->orderBy('name')
+            ->get();
+
+        return view('admin.users.import', compact('academicClasses'));
     }
 
     public function template()
@@ -28,7 +34,7 @@ class BulkUserImportController extends Controller
                 'father_name', 'father_phone', 'identifier',
                 'identifier_type', 'date_of_birth', 'gender',
                 'address', 'admission_date', 'admission_number',
-                'program_name', 'cohort_name',
+                'program_name', 'cohort_name', 'class_code', 'section',
             ]);
 
             fputcsv($output, [
@@ -36,12 +42,12 @@ class BulkUserImportController extends Controller
                 'Ahmad Khan', '+923001112233', 'SWN-2026-001',
                 'roll_number', '2007-05-12', 'male',
                 'Mingora, Swat', '2026-09-01', 'ADM-001',
-                'BS Nursing', '2026-2030',
+                'BS Nursing', '2026-2030', '', 'A',
             ]);
 
             fputcsv($output, [
                 'Sara Ahmed', 'sara.ahmed', 'teacher', 'sara@example.com',
-                '+923009876543', '', '', '', '', '', '', '', '', '', '', '',
+                '+923009876543', '', '', '', '', '', '', '', '', '', '', '', '', '',
             ]);
 
             fclose($output);
@@ -54,7 +60,12 @@ class BulkUserImportController extends Controller
     {
         $request->validate([
             'file' => ['required', 'file', 'mimes:csv,txt', 'max:2048'],
+            'default_academic_class_id' => ['nullable', 'integer', 'exists:tenant.academic_classes,id'],
         ]);
+
+        $defaultClass = $request->filled('default_academic_class_id')
+            ? AcademicClass::with(['program', 'cohort', 'term'])->find($request->integer('default_academic_class_id'))
+            : null;
 
         $handle = fopen($request->file('file')->getRealPath(), 'r');
 
@@ -80,7 +91,7 @@ class BulkUserImportController extends Controller
             'father_name', 'father_phone', 'identifier',
             'identifier_type', 'date_of_birth', 'gender',
             'address', 'admission_date', 'admission_number',
-            'program_name', 'cohort_name',
+            'program_name', 'cohort_name', 'class_code', 'section',
         ];
 
         if (
@@ -96,6 +107,7 @@ class BulkUserImportController extends Controller
         }
 
         $roles = Role::pluck('slug')->all();
+        $classesByCode = AcademicClass::all()->keyBy(fn ($c) => strtolower(trim($c->class_code)));
         $seenUsernames = [];
         $seenIdentifiers = [];
         $rows = [];
@@ -141,6 +153,8 @@ class BulkUserImportController extends Controller
                 'admission_number' => '',
                 'program_name' => '',
                 'cohort_name' => '',
+                'class_code' => '',
+                'section' => '',
             ];
 
             $errors = [];
@@ -158,16 +172,28 @@ class BulkUserImportController extends Controller
                 }
             }
 
+            if ($data['role'] === 'student') {
+                $data['username'] = strtolower($data['identifier']);
+                $data['identifier_type'] = $data['identifier_type'] ?: 'roll_number';
+            } else {
+                $data['username'] = strtolower($data['username']);
+                $data['identifier_type'] = 'roll_number';
+            }
+
             $validator = Validator::make($data, [
                 'name' => ['required', 'string', 'max:190'],
-                'username' => ['nullable', 'string', 'max:100'],
-                'role' => ['required', 'string', 'in:' . implode(',', $roles ?: ['none'])],
+                'role' => ['required', 'in:' . implode(',', $roles)],
+                'username' => ['required', 'regex:/^[a-z0-9._-]{2,100}$/'],
                 'email' => ['nullable', 'email', 'max:190'],
                 'phone' => ['nullable', 'string', 'max:30'],
                 'father_name' => ['nullable', 'string', 'max:190'],
                 'father_phone' => ['nullable', 'string', 'max:30'],
-                'identifier' => ['nullable', 'string', 'max:100'],
-                'identifier_type' => ['nullable', 'in:roll_number,file_number'],
+                'identifier' => [
+                    $data['role'] === 'student' ? 'required' : 'nullable',
+                    'string',
+                    'max:100',
+                ],
+                'identifier_type' => ['required', 'in:roll_number,file_number'],
                 'date_of_birth' => ['nullable', 'date'],
                 'gender' => ['nullable', 'string', 'max:30'],
                 'address' => ['nullable', 'string', 'max:3000'],
@@ -175,25 +201,13 @@ class BulkUserImportController extends Controller
                 'admission_number' => ['nullable', 'string', 'max:100'],
                 'program_name' => ['nullable', 'string', 'max:190'],
                 'cohort_name' => ['nullable', 'string', 'max:190'],
+                'class_code' => ['nullable', 'string', 'max:100'],
+                'section' => ['nullable', 'string', 'max:30'],
             ]);
 
             if ($validator->fails()) {
                 $errors = array_merge($errors, $validator->errors()->all());
             }
-
-            if ($data['role'] === 'student') {
-                if ($data['identifier'] === '') {
-                    $errors[] = 'Student roll number or file number is required.';
-                } else {
-                    // Student login username is always derived from the identifier.
-                    $data['username'] = strtolower($data['identifier']);
-                }
-            } elseif ($data['username'] === '') {
-                $errors[] = 'Non-student accounts require a username.';
-            }
-
-            $data['username'] = strtolower($data['username']);
-            $data['email'] = strtolower($data['email']);
 
             if ($data['username'] !== '') {
                 if (isset($seenUsernames[$data['username']])) {
@@ -221,6 +235,23 @@ class BulkUserImportController extends Controller
                 }
             }
 
+            $resolvedClass = null;
+            if ($data['role'] === 'student') {
+                if ($data['class_code'] !== '') {
+                    $resolvedClass = $classesByCode->get(strtolower($data['class_code']));
+                    if (! $resolvedClass) {
+                        $errors[] = "Class code '{$data['class_code']}' was not found in Classes & Sections.";
+                    }
+                } elseif ($defaultClass) {
+                    $resolvedClass = $defaultClass;
+                }
+            }
+
+            $data['resolved_class_id'] = $resolvedClass?->id;
+            $data['resolved_class_label'] = $resolvedClass
+                ? "{$resolvedClass->name} (Sec {$resolvedClass->section})"
+                : ($defaultClass ? "{$defaultClass->name} (Sec {$defaultClass->section})" : '—');
+
             $rows[] = [
                 'line' => $line,
                 'data' => $data,
@@ -242,6 +273,8 @@ class BulkUserImportController extends Controller
 
         $request->session()->put('tenant_user_import', [
             'tenant_uuid' => $request->attributes->get('tenant')->tenant_uuid,
+            'default_academic_class_id' => $defaultClass?->id,
+            'default_class_label' => $defaultClass ? "{$defaultClass->name} — Section {$defaultClass->section}" : null,
             'valid' => $valid,
             'invalid' => $invalid,
         ]);
@@ -249,6 +282,7 @@ class BulkUserImportController extends Controller
         return view('admin.users.import-preview', [
             'valid' => $valid,
             'invalid' => $invalid,
+            'defaultClassLabel' => $defaultClass ? "{$defaultClass->name} — Section {$defaultClass->section}" : null,
         ]);
     }
 
@@ -281,6 +315,8 @@ class BulkUserImportController extends Controller
                     'admission_number' => $data['admission_number'],
                     'program_name' => $data['program_name'],
                     'cohort_name' => $data['cohort_name'],
+                    'academic_class_id' => $data['resolved_class_id'] ?? ($preview['default_academic_class_id'] ?? null),
+                    'class_code' => $data['class_code'] ?: null,
                 ];
 
                 $created = $provisioner->create(

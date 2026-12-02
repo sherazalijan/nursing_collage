@@ -298,8 +298,26 @@
         $cohort = $student->cohort;
         $program = $student->program;
         $installment = $invoice->installment;
-        $lateFee = 500.00;
+        $setting = $challanSetting ?? \App\Models\FinanceChallanSetting::current($college->name ?? null);
+        $challanType = $invoice->challan_type ?: ($setting->default_challan_type ?: 'Semester Tuition Fee Challan');
+        $bankName = $invoice->bank_name ?: ($setting->bank_name ?: 'National Bank of Pakistan (NBP)');
+        $accountTitle = $invoice->account_title ?: ($setting->account_title ?: (($college->name ?? 'College').' - Fees'));
+        $accountNumber = $invoice->account_number ?: ($setting->account_number ?: '0142-0045892103');
+        $branchCode = $invoice->branch_code ?: ($setting->branch_code ?: '');
+        $iban = $setting->iban ?: null;
+        $lateFee = (float) ($setting->late_fee_amount ?? 500.00);
         $afterDueTotal = (float)$invoice->total_amount + $lateFee;
+        $instructionLines = collect(preg_split('/\r\n|\r|\n/', (string) ($setting->instructions ?? '')))
+            ->map(fn ($line) => trim($line))
+            ->filter()
+            ->values();
+        if ($instructionLines->isEmpty()) {
+            $instructionLines = collect([
+                "Payment can be deposited at any online branch of {$bankName}.",
+                'Fee once deposited is non-refundable and non-transferable.',
+                'Bank stamp & cashier signature are compulsory on all copies.',
+            ]);
+        }
     @endphp
 
     @foreach($copies as $copyName => $copySub)
@@ -308,7 +326,7 @@
             <!-- Header -->
             <div class="header">
                 <div class="college-title">{{ $college->name ?? 'Demo Nursing College' }}</div>
-                <div class="college-sub">Affiliated with PNC & Provincial Examination Board</div>
+                <div class="college-sub">{{ $challanType }} · Affiliated with PNC &amp; Provincial Examination Board</div>
                 <span class="copy-tag">{{ $copyName }}</span>
             </div>
 
@@ -316,16 +334,22 @@
             <div class="bank-details">
                 <div class="bank-row">
                     <span class="bank-label">Bank:</span>
-                    <span class="bank-val">National Bank of Pakistan (NBP)</span>
+                    <span class="bank-val">{{ $bankName }}</span>
                 </div>
                 <div class="bank-row">
                     <span class="bank-label">A/C Title:</span>
-                    <span class="bank-val">{{ $college->name ?? 'Demo Nursing College' }} - Fees</span>
+                    <span class="bank-val">{{ $accountTitle }}</span>
                 </div>
                 <div class="bank-row">
                     <span class="bank-label">A/C Number:</span>
-                    <span class="bank-val">0142-0045892103 (Branch Code: 0142)</span>
+                    <span class="bank-val">{{ $accountNumber }}{{ $branchCode ? " (Branch: {$branchCode})" : '' }}</span>
                 </div>
+                @if($iban)
+                <div class="bank-row">
+                    <span class="bank-label">IBAN:</span>
+                    <span class="bank-val">{{ $iban }}</span>
+                </div>
+                @endif
             </div>
 
             <!-- Invoice Status -->
@@ -339,6 +363,10 @@
 
             <!-- Metadata -->
             <table class="meta-table">
+                <tr>
+                    <td class="label">Challan Type:</td>
+                    <td class="val">{{ $challanType }}</td>
+                </tr>
                 <tr>
                     <td class="label">Challan / Inv #:</td>
                     <td class="val">{{ $invoice->invoice_number }}</td>
@@ -371,6 +399,12 @@
                     <td class="label">Fee Schedule:</td>
                     <td class="val">{{ $installment->label ?? 'Installment' }}</td>
                 </tr>
+                @if($invoice->notes)
+                <tr>
+                    <td class="label">Remarks:</td>
+                    <td class="val">{{ $invoice->notes }}</td>
+                </tr>
+                @endif
             </table>
 
             <!-- Itemized Particulars -->
@@ -415,7 +449,7 @@
                 </div>
                 @if($invoice->status !== 'paid')
                 <div class="summary-row late">
-                    <span>Payable after Due Date (+500 Late Fee):</span>
+                    <span>Payable after Due Date (+{{ number_format($lateFee, 0) }} Late Fee):</span>
                     <span>PKR {{ number_format($afterDueTotal, 2) }}</span>
                 </div>
                 @else
@@ -428,9 +462,9 @@
 
             <!-- Notes -->
             <ol class="instructions">
-                <li>Payment can be deposited at any online branch of NBP.</li>
-                <li>Fee once deposited is non-refundable and non-transferable.</li>
-                <li>Bank stamp & cashier signature are compulsory on all copies.</li>
+                @foreach($instructionLines as $line)
+                    <li>{{ $line }}</li>
+                @endforeach
             </ol>
         </div>
 

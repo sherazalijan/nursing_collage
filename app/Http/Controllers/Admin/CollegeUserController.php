@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicClass;
 use App\Models\AttendanceRecord;
 use App\Models\Cohort;
 use App\Models\FeeInvoice;
@@ -27,21 +28,33 @@ class CollegeUserController extends Controller
 {
     public function index(Request $request)
     {
-        $query = TenantUser::with(['roles', 'student.identifiers', 'student.program', 'student.cohort', 'student.parentLinks.parent']);
+        $like = DB::connection('tenant')->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+
+        $query = TenantUser::with([
+            'roles',
+            'student.identifiers',
+            'student.program',
+            'student.cohort',
+            'student.parentLinks.parent',
+            'student.classMemberships' => fn ($q) => $q->where('status', 'active')->with('academicClass'),
+            'student.feeInvoices.payments.refunds',
+            'student.attendanceRecords',
+            'student.courseResults' => fn ($q) => $q->where('status', 'published'),
+        ]);
 
         if ($search = trim((string) $request->query('search', ''))) {
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'ilike', "%{$search}%")
-                    ->orWhere('username', 'ilike', "%{$search}%")
-                    ->orWhere('email', 'ilike', "%{$search}%")
-                    ->orWhere('phone', 'ilike', "%{$search}%")
-                    ->orWhereHas('student', function ($sq) use ($search) {
-                        $sq->where('admission_number', 'ilike', "%{$search}%")
-                            ->orWhere('father_name', 'ilike', "%{$search}%")
-                            ->orWhere('father_phone', 'ilike', "%{$search}%");
+            $query->where(function ($q) use ($search, $like) {
+                $q->where('name', $like, "%{$search}%")
+                    ->orWhere('username', $like, "%{$search}%")
+                    ->orWhere('email', $like, "%{$search}%")
+                    ->orWhere('phone', $like, "%{$search}%")
+                    ->orWhereHas('student', function ($sq) use ($search, $like) {
+                        $sq->where('admission_number', $like, "%{$search}%")
+                            ->orWhere('father_name', $like, "%{$search}%")
+                            ->orWhere('father_phone', $like, "%{$search}%");
                     })
-                    ->orWhereHas('student.identifiers', function ($identifier) use ($search) {
-                        $identifier->where('value', 'ilike', "%{$search}%");
+                    ->orWhereHas('student.identifiers', function ($identifier) use ($search, $like) {
+                        $identifier->where('value', $like, "%{$search}%");
                     });
             });
         }
@@ -55,25 +68,50 @@ class CollegeUserController extends Controller
         }
 
         if ($program = $request->query('program')) {
-            $query->whereHas('student', function ($q) use ($program) {
-                $q->where('program_name', 'ilike', "%{$program}%")
-                    ->orWhereHas('program', fn ($pq) => $pq->where('name', 'ilike', "%{$program}%")->orWhere('code', 'ilike', "%{$program}%"));
+            $query->whereHas('student', function ($q) use ($program, $like) {
+                $q->where('program_name', $like, "%{$program}%")
+                    ->orWhereHas('program', fn ($pq) => $pq->where('name', $like, "%{$program}%")->orWhere('code', $like, "%{$program}%"));
             });
         }
 
         if ($cohort = $request->query('cohort')) {
-            $query->whereHas('student', function ($q) use ($cohort) {
-                $q->where('cohort_name', 'ilike', "%{$cohort}%")
-                    ->orWhereHas('cohort', fn ($cq) => $cq->where('name', 'ilike', "%{$cohort}%")->orWhere('code', 'ilike', "%{$cohort}%"));
+            $query->whereHas('student', function ($q) use ($cohort, $like) {
+                $q->where('cohort_name', $like, "%{$cohort}%")
+                    ->orWhereHas('cohort', fn ($cq) => $cq->where('name', $like, "%{$cohort}%")->orWhere('code', $like, "%{$cohort}%"));
+            });
+        }
+
+        if ($classId = $request->query('academic_class_id')) {
+            $query->whereHas('student.classMemberships', function ($q) use ($classId) {
+                $q->where('academic_class_id', (int) $classId)->where('status', 'active');
+            });
+        }
+
+        if ($section = trim((string) $request->query('section', ''))) {
+            $query->whereHas('student.classMemberships', function ($q) use ($section, $like) {
+                $q->where('status', 'active')
+                    ->whereHas('academicClass', fn ($cq) => $cq->where('section', $like, $section));
             });
         }
 
         $users = $query->latest()->paginate(25)->withQueryString();
 
         $studentCount = Student::count();
-        $staffCount = TenantUser::whereHas('roles', fn ($q) => $q->whereIn('slug', ['teacher', 'clinical_instructor', 'principal', 'hod', 'accountant', 'examination_controller', 'librarian', 'hr_manager', 'hospital_coordinator']))->count();
+        $staffCount = TenantUser::whereHas('roles', fn ($q) => $q->whereIn('slug', ['teacher', 'clinical_instructor', 'principal', 'hod', 'accountant', 'examination_controller', 'librarian', 'hr', 'hospital_coordinator']))->count();
         $parentCount = TenantUser::whereHas('roles', fn ($q) => $q->where('slug', 'parent'))->count();
         $totalUserCount = TenantUser::count();
+
+        $academicClasses = AcademicClass::with(['program', 'term'])
+            ->withCount(['memberships as active_students_count' => fn ($q) => $q->where('status', 'active')])
+            ->where('status', 'active')
+            ->orderBy('name')
+            ->orderBy('section')
+            ->get();
+
+        $sections = AcademicClass::where('status', 'active')
+            ->distinct()
+            ->orderBy('section')
+            ->pluck('section');
 
         return view('admin.users.index', [
             'college' => $request->attributes->get('tenant'),
@@ -81,6 +119,8 @@ class CollegeUserController extends Controller
             'roles' => Role::orderBy('name')->get(),
             'programs' => Program::orderBy('name')->get(),
             'cohorts' => Cohort::orderBy('name')->get(),
+            'academicClasses' => $academicClasses,
+            'sections' => $sections,
             'studentCount' => $studentCount,
             'staffCount' => $staffCount,
             'parentCount' => $parentCount,
@@ -107,6 +147,7 @@ class CollegeUserController extends Controller
             'admission_number' => ['nullable', 'string', 'max:100'],
             'program_name' => ['nullable', 'string', 'max:190'],
             'cohort_name' => ['nullable', 'string', 'max:190'],
+            'academic_class_id' => ['nullable', 'integer', 'exists:tenant.academic_classes,id'],
         ]);
 
         if (! Role::where('slug', $data['role'])->exists()) {
@@ -138,6 +179,7 @@ class CollegeUserController extends Controller
             'admission_number' => $data['admission_number'] ?? null,
             'program_name' => $data['program_name'] ?? null,
             'cohort_name' => $data['cohort_name'] ?? null,
+            'academic_class_id' => $data['academic_class_id'] ?? null,
         ];
 
         $college = $request->attributes->get('tenant');
@@ -180,6 +222,8 @@ class CollegeUserController extends Controller
                 'statusHistories.changer',
                 'transitions.fromTerm',
                 'transitions.toTerm',
+                'classMemberships' => fn ($q) => $q->where('status', 'active')->with('academicClass'),
+                'courseResults' => fn ($q) => $q->with(['offering.subject', 'offering.term'])->latest('published_at'),
             ])
             ->findOrFail($studentId);
 
@@ -201,8 +245,9 @@ class CollegeUserController extends Controller
             ->whereIn('status', ['present', 'late'])
             ->count();
 
-        $invoices = FeeInvoice::with(['payments' => fn ($q) => $q->where('status', 'posted'), 'payments.refunds'])
+        $invoices = FeeInvoice::with(['installment', 'payments' => fn ($q) => $q->where('status', 'posted'), 'payments.refunds'])
             ->where('student_id', $student->id)
+            ->latest('issue_date')
             ->get();
         $totalBilled = round((float) $invoices->sum('total_amount'), 2);
         $totalPaid = round((float) $invoices->sum('paid_amount'), 2);
@@ -213,8 +258,10 @@ class CollegeUserController extends Controller
             'user' => $student->user,
             'parentLinks' => $parentLinks,
             'studentDocuments' => $studentDocuments,
+            'invoices' => $invoices,
             'programs' => Program::orderBy('name')->get(),
             'cohorts' => Cohort::orderBy('name')->get(),
+            'academicClasses' => AcademicClass::where('status', 'active')->orderBy('name')->get(),
             'attendanceSummary' => [
                 'total' => $attendanceTotal,
                 'present' => $attendancePresent,
