@@ -14,6 +14,7 @@ class TenantPasswordController extends Controller
     {
         return view('auth.change-password', [
             'college' => $request->attributes->get('tenant'),
+            'user' => Auth::guard('tenant')->user(),
         ]);
     }
 
@@ -24,7 +25,8 @@ class TenantPasswordController extends Controller
             'password' => [
                 'required',
                 'confirmed',
-                Password::min(12)->mixedCase()->numbers(),
+                'different:current_password',
+                Password::min(8),
             ],
         ]);
 

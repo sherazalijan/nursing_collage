@@ -14,12 +14,12 @@ class ParentAccessService
     private static ?string $prehashedPassword = null;
 
     /**
-     * Get pre-hashed 'Password123!' once to avoid running bcrypt 950 times in bulk operations.
+     * Get pre-hashed '12345678' starter password once to avoid running bcrypt 950 times in bulk operations.
      */
     public static function getPrehashedPassword(): string
     {
         if (self::$prehashedPassword === null) {
-            self::$prehashedPassword = Hash::make('Password123!');
+            self::$prehashedPassword = Hash::make('12345678');
         }
 
         return self::$prehashedPassword;
@@ -28,7 +28,7 @@ class ParentAccessService
     /**
      * Automatically ensure a parent user account exists and is linked with approved status to the student.
      */
-    public function autoProvisionParentForStudent(Student $student, ?int $approverId = null): ?ParentStudentLink
+    public function autoProvisionParentForStudent(Student $student, ?int $approverId = null, ?string $collegeSlug = null): ?ParentStudentLink
     {
         $existingLink = ParentStudentLink::where('student_id', $student->id)
             ->where('status', 'approved')
@@ -49,9 +49,14 @@ class ParentAccessService
             $fatherName = $studentUser ? "Guardian of {$studentUser->name}" : "Guardian of Student #{$student->id}";
         }
 
-        $studentUsername = $student->user?->username ?? ('std_'.$student->id);
-        $cleanStudentUser = preg_replace('/[^a-z0-9_-]/', '', strtolower($studentUsername));
-        $preferredUsername = 'parent_'.$cleanStudentUser;
+        $primaryRoll = $student->identifiers?->first()?->normalized_value;
+        $studentKey = $primaryRoll ?: ($student->user?->username ?? ('std_' . $student->id));
+        if (str_contains((string) $studentKey, '@')) {
+            $studentKey = Str::before((string) $studentKey, '@');
+        }
+        $cleanStudentUser = preg_replace('/[^a-z0-9._-]/', '', strtolower((string) $studentKey)) ?: ('std_' . $student->id);
+        $emailDomain = $collegeSlug ? "{$collegeSlug}.nexus.local" : 'nexus.local';
+        $preferredEmail = "parent.{$cleanStudentUser}@{$emailDomain}";
 
         $parentRole = Role::firstOrCreate(
             ['slug' => 'parent'],
@@ -67,29 +72,32 @@ class ParentAccessService
                 ->first();
         }
 
-        // 2. Try finding by username
+        // 2. Try finding by email or legacy username
         if (! $parentUser) {
-            $parentUser = TenantUser::where('username', $preferredUsername)->first();
+            $parentUser = TenantUser::where('username', $preferredEmail)
+                ->orWhere('email', $preferredEmail)
+                ->orWhere('username', 'parent_' . $cleanStudentUser)
+                ->first();
         }
 
-        // 3. Create parent user if not found
+        // 3. Create parent user if not found (email = username, starter password = 12345678, must change on 1st login)
         if (! $parentUser) {
-            $username = $preferredUsername;
+            $username = $preferredEmail;
             $counter = 1;
-            while (TenantUser::where('username', $username)->exists()) {
-                $username = "parent_{$cleanStudentUser}_{$counter}";
+            while (TenantUser::where('username', $username)->orWhere('email', $username)->exists()) {
+                $username = "parent.{$cleanStudentUser}.{$counter}@{$emailDomain}";
                 $counter++;
             }
 
             $parentUser = TenantUser::create([
                 'public_id' => (string) Str::uuid(),
-                'name' => $fatherName !== '' ? $fatherName : "Guardian ({$studentUsername})",
+                'name' => $fatherName !== '' ? $fatherName : "Guardian ({$cleanStudentUser})",
                 'username' => $username,
-                'email' => null,
+                'email' => $username,
                 'phone' => $fatherPhone !== '' ? $fatherPhone : null,
                 'password' => self::getPrehashedPassword(),
                 'status' => 'active',
-                'must_change_password' => false,
+                'must_change_password' => true,
                 'activated_at' => now(),
             ]);
 

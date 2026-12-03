@@ -64,20 +64,36 @@ class TenantUserProvisioner
             $name = trim($name);
             $email = $email ? mb_strtolower(trim($email)) : null;
             $identifier = $identifier ? trim($identifier) : null;
+            $isStudent = $roleSlug === 'student';
 
-            if ($roleSlug === 'student') {
-                if (!$identifier) {
-                    throw new RuntimeException('Student roll number or file number is required.');
+            if ($isStudent && !$identifier) {
+                throw new RuntimeException('Student roll number or file number is required.');
+            }
+
+            if ($email) {
+                $username = $email;
+            } elseif ($isStudent) {
+                $cleanId = preg_replace('/[^a-z0-9._-]/', '', mb_strtolower($identifier)) ?: ('student' . random_int(100, 999));
+                $email = "{$cleanId}@{$college->slug}.nexus.local";
+                $username = $email;
+            } else {
+                $cleanUser = preg_replace('/[^a-z0-9@._+-]/', '', mb_strtolower(trim($username)));
+                if ($cleanUser === '') {
+                    throw new RuntimeException('An email address or username is required.');
                 }
-
-                // The student identifier itself becomes the login username.
-                $username = $identifier;
+                if (str_contains($cleanUser, '@')) {
+                    $email = $cleanUser;
+                    $username = $cleanUser;
+                } else {
+                    $email = "{$cleanUser}@{$college->slug}.nexus.local";
+                    $username = $email;
+                }
             }
 
             $username = mb_strtolower(trim($username));
 
-            if (!preg_match('/^[a-z0-9._-]{2,100}$/', $username)) {
-                throw new RuntimeException('Invalid username or roll number format.');
+            if (!preg_match('/^[a-z0-9@._+-]{2,190}$/', $username)) {
+                throw new RuntimeException('Invalid email or username format.');
             }
 
             if (!in_array($identifierType, ['roll_number', 'file_number'], true)) {
@@ -94,10 +110,7 @@ class TenantUserProvisioner
                 ? mb_strtolower($identifier)
                 : null;
 
-            $isStudent = $roleSlug === 'student';
-            $temporaryPassword = $isStudent
-                ? ($college->is_demo ? $identifier : Str::password(16, true, true, true, false))
-                : null;
+            $temporaryPassword = '12345678';
 
             $domain = CollegeDomain::where('college_id', $college->id)
                 ->where('is_primary', true)
@@ -119,10 +132,11 @@ class TenantUserProvisioner
                 $normalizedIdentifier,
                 $profile,
                 $isStudent,
-                $temporaryPassword
+                $temporaryPassword,
+                $college
             ) {
                 if (TenantUser::where('username', $username)->exists()) {
-                    throw new RuntimeException("Username or roll number {$username} already exists.");
+                    throw new RuntimeException("Login email / username {$username} already exists.");
                 }
 
                 if ($email && TenantUser::where('email', $email)->exists()) {
@@ -143,9 +157,9 @@ class TenantUserProvisioner
                     'email' => $email,
                     'phone' => $profile['phone'] ?? null,
                     'password' => $temporaryPassword,
-                    'status' => $isStudent ? 'active' : 'pending_activation',
+                    'status' => 'active',
                     'must_change_password' => true,
-                    'activated_at' => $isStudent ? now() : null,
+                    'activated_at' => now(),
                 ]);
 
                 $user->roles()->attach($role->id);
@@ -218,7 +232,7 @@ class TenantUserProvisioner
 
                     // Automatically provision parent account and approved link
                     try {
-                        app(\App\Services\Tenancy\ParentAccessService::class)->autoProvisionParentForStudent($student);
+                        app(\App\Services\Tenancy\ParentAccessService::class)->autoProvisionParentForStudent($student, null, $college->slug);
                     } catch (\Throwable $e) {
                         // Log or ignore non-critical parent auto-provisioning failure during student creation
                     }

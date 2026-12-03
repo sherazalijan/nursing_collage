@@ -105,6 +105,9 @@
             <a class="nav-link {{ request()->routeIs('tenant.dashboard') ? 'active' : '' }}" href="{{ route('tenant.dashboard') }}">
                 <span class="nav-icon">◫</span> Overview
             </a>
+            <a class="nav-link {{ request()->routeIs('tenant.guide') ? 'active' : '' }}" href="{{ route('tenant.guide') }}">
+                <span class="nav-icon">📖</span> Step-by-step guide
+            </a>
 
             @if($isCollegeAdmin)
                 <div class="nav-section">Administration</div>

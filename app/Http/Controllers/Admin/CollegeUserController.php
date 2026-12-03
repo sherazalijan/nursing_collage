@@ -137,7 +137,7 @@ class CollegeUserController extends Controller
             'email' => ['nullable', 'email', 'max:190'],
             'phone' => ['nullable', 'string', 'max:30'],
             'identifier' => ['nullable', 'string', 'max:100'],
-            'identifier_type' => ['required', 'in:roll_number,file_number'],
+            'identifier_type' => ['nullable', 'in:roll_number,file_number'],
             'father_name' => ['nullable', 'string', 'max:190'],
             'father_phone' => ['nullable', 'string', 'max:30'],
             'date_of_birth' => ['nullable', 'date'],
@@ -150,15 +150,17 @@ class CollegeUserController extends Controller
             'academic_class_id' => ['nullable', 'integer', 'exists:tenant.academic_classes,id'],
         ]);
 
+        $data['identifier_type'] = $data['identifier_type'] ?? 'roll_number';
+
         if (! Role::where('slug', $data['role'])->exists()) {
             throw ValidationException::withMessages([
                 'role' => 'Please select a valid college role.',
             ]);
         }
 
-        if ($data['role'] !== 'student' && empty($data['username'])) {
+        if ($data['role'] !== 'student' && empty($data['email']) && empty($data['username'])) {
             throw ValidationException::withMessages([
-                'username' => 'A username is required for non-student accounts.',
+                'email' => 'An email address (or username) is required for staff and faculty accounts.',
             ]);
         }
 
@@ -579,5 +581,65 @@ class CollegeUserController extends Controller
         abort_unless($photo && Storage::disk('local')->exists($photo->file_path), 404);
 
         return Storage::disk('local')->response($photo->file_path);
+    }
+
+    public function updateUser(Request $request, int $userId)
+    {
+        $user = TenantUser::with('roles')->findOrFail($userId);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:190'],
+            'email' => [
+                'nullable',
+                'email',
+                'max:190',
+                Rule::unique('tenant.users', 'email')->ignore($user->id),
+            ],
+            'role' => ['required', 'string', 'exists:tenant.roles,slug'],
+            'status' => ['required', 'in:active,suspended,pending_activation'],
+            'sync_username_to_email' => ['nullable', 'boolean'],
+        ]);
+
+        $email = $data['email'] ? mb_strtolower(trim($data['email'])) : $user->email;
+        $syncUsername = $request->boolean('sync_username_to_email', true);
+        $username = ($syncUsername && $email) ? $email : $user->username;
+
+        if ($username !== $user->username && TenantUser::where('username', $username)->where('id', '!=', $user->id)->exists()) {
+            return back()->withErrors([
+                'user_update' => "Cannot sync username: {$username} is already used by another user.",
+            ]);
+        }
+
+        DB::connection('tenant')->transaction(function () use ($user, $data, $email, $username) {
+            $user->update([
+                'name' => trim($data['name']),
+                'email' => $email,
+                'username' => $username,
+                'status' => $data['status'],
+            ]);
+
+            $role = Role::where('slug', $data['role'])->firstOrFail();
+            $user->roles()->sync([$role->id]);
+        });
+
+        return back()->with('status', "Updated user account {$user->name} ({$username} · Role: {$data['role']}).");
+    }
+
+    public function resetUserPassword(int $userId)
+    {
+        $user = TenantUser::findOrFail($userId);
+
+        $starterPassword = '12345678';
+        $user->update([
+            'password' => $starterPassword,
+            'status' => 'active',
+            'must_change_password' => true,
+            'activated_at' => $user->activated_at ?? now(),
+        ]);
+
+        return back()
+            ->with('status', "Password reset for {$user->name}. They must change it on next login.")
+            ->with('temporary_password', $starterPassword)
+            ->with('created_username', $user->email ?: $user->username);
     }
 }

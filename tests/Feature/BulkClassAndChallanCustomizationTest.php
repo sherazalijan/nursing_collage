@@ -201,7 +201,7 @@ class BulkClassAndChallanCustomizationTest extends TestCase
         $secBResponse->assertSee('Att:');
         $secBResponse->assertSee('Fee:');
         $secBResponse->assertSee('Results:');
-        $secBResponse->assertSee('parent_bsn-2025-102');
+        $secBResponse->assertSee('parent.bsn-2025-102@demo.nexus.local');
     }
 
     public function test_accountant_can_customize_bank_challan_settings_and_edit_invoice_challan_type_and_account(): void
@@ -383,6 +383,152 @@ class BulkClassAndChallanCustomizationTest extends TestCase
         $this->assertNotNull($createdAdmin);
         $this->assertTrue(Hash::check('Testing@2026', $createdAdmin->password));
         $this->assertTrue($createdAdmin->hasRole('college_admin'));
+    }
+
+    public function test_email_username_starter_password_forced_first_login_change_and_user_updates(): void
+    {
+        $college = $this->createCollege('Demo Nursing College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('College Admin', 'admin_demo', 'college_admin');
+
+        // 1. Admin creates a Teacher using Email only (username auto-synced to email, starter pwd 12345678)
+        $createRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/users', [
+                'name' => 'Dr. Fatima Noor',
+                'role' => 'teacher',
+                'email' => 'fatima@nursing.edu',
+            ]);
+
+        $createRes->assertRedirect();
+        $createRes->assertSessionHas('temporary_password', '12345678');
+        $createRes->assertSessionHas('created_username', 'fatima@nursing.edu');
+
+        $teacher = TenantUser::where('email', 'fatima@nursing.edu')->firstOrFail();
+        $this->assertSame('fatima@nursing.edu', $teacher->username);
+        $this->assertTrue((bool) $teacher->must_change_password);
+        $this->assertTrue(Hash::check('12345678', $teacher->password));
+
+        // 2. Teacher logs in with Email + 12345678 and is forced to /account/change-password
+        $loginRes = $this->post('http://demo.test/login', [
+            'identifier' => 'fatima@nursing.edu',
+            'password' => '12345678',
+        ]);
+        $loginRes->assertRedirect(route('tenant.password.change'));
+
+        // Cannot bypass change-password to reach dashboard directly
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->get('http://demo.test/dashboard')
+            ->assertRedirect(route('tenant.password.change'));
+
+        // Change password cleanly
+        $pwRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->post('http://demo.test/account/change-password', [
+                'current_password' => '12345678',
+                'password' => 'MyNewPass2026',
+                'password_confirmation' => 'MyNewPass2026',
+            ]);
+        $pwRes->assertRedirect(route('tenant.dashboard'));
+
+        $teacher->refresh();
+        $this->assertFalse((bool) $teacher->must_change_password);
+        $this->assertTrue(Hash::check('MyNewPass2026', $teacher->password));
+
+        // 3. Admin creates a student & checks auto-parent uses email + 12345678 + must_change_password
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/users', [
+                'name' => 'Sana Tariq',
+                'role' => 'student',
+                'email' => 'sana@nursing.edu',
+                'identifier' => 'BSN-2026-010',
+                'identifier_type' => 'roll_number',
+                'father_name' => 'Tariq Mahmood',
+            ])->assertRedirect();
+
+        $studentUser = TenantUser::where('email', 'sana@nursing.edu')->firstOrFail();
+        $this->assertSame('sana@nursing.edu', $studentUser->username);
+        $this->assertTrue((bool) $studentUser->must_change_password);
+
+        $parentLink = $studentUser->student->parentLinks()->with('parent')->first();
+        $this->assertNotNull($parentLink?->parent);
+        $this->assertStringContainsString('@', $parentLink->parent->username);
+        $this->assertSame($parentLink->parent->username, $parentLink->parent->email);
+        $this->assertTrue((bool) $parentLink->parent->must_change_password);
+        $this->assertTrue(Hash::check('12345678', $parentLink->parent->password));
+
+        // 4. Admin can change user role/email & reset password back to 12345678
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post("http://demo.test/admin/users/{$teacher->id}/update", [
+                'name' => 'Dr. Fatima HOD',
+                'email' => 'hod.fatima@nursing.edu',
+                'role' => 'hod',
+                'status' => 'active',
+                'sync_username_to_email' => '1',
+            ])->assertRedirect();
+
+        $teacher->refresh();
+        $this->assertSame('hod.fatima@nursing.edu', $teacher->username);
+        $this->assertTrue($teacher->hasRole('hod'));
+
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post("http://demo.test/admin/users/{$teacher->id}/reset-password")
+            ->assertRedirect()
+            ->assertSessionHas('temporary_password', '12345678');
+
+        $teacher->refresh();
+        $this->assertTrue((bool) $teacher->must_change_password);
+        $this->assertTrue(Hash::check('12345678', $teacher->password));
+    }
+
+    public function test_academic_express_setup_and_step_by_step_guide_sections(): void
+    {
+        $college = $this->createCollege('Demo Nursing College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('College Admin', 'admin_demo', 'college_admin');
+
+        // 1-Click Express Academic Setup creates Program + Session + Cohort + Term + Section A & B Classes
+        $setupRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/academics/quick-setup', [
+                'program_code' => 'BSN',
+                'program_name' => 'Bachelor of Science in Nursing',
+                'duration_semesters' => 8,
+                'session_name' => '2026-2027',
+                'starting_year' => 2026,
+                'semester_number' => 1,
+                'sections' => 'A, B',
+                'class_capacity' => 55,
+            ]);
+
+        $setupRes->assertRedirect(route('tenant.admin.academics.index'));
+
+        $this->assertTrue(AcademicClass::where('class_code', 'BSN-2026-S1-A')->exists());
+        $this->assertTrue(AcademicClass::where('class_code', 'BSN-2026-S1-B')->exists());
+
+        // Revamped Academic Wizard loads cleanly
+        $academicsRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/academics');
+        $academicsRes->assertOk();
+        $academicsRes->assertSee('Academic Setup &amp; Structure Wizard', false);
+        $academicsRes->assertSee('Express 1-Click Academic Setup');
+
+        // Interactive Step-by-Step Guide shows organized sections for Admin, HR, Faculty, Finance, Student & Parent
+        $guideRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/guide');
+        $guideRes->assertOk();
+        $guideRes->assertSee('Section 1 — College Admin Master Sequence');
+        $guideRes->assertSee('Section 2 — HR &amp; Payroll Department Step-by-Step Guide', false);
+        $guideRes->assertSee('Section 3 — Every Faculty Member &amp; Teacher Step-by-Step Guide', false);
+        $guideRes->assertSee('12345678');
     }
 
     private function createAcademicClasses(int $creatorId): array

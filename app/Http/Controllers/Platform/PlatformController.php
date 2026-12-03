@@ -83,7 +83,7 @@ class PlatformController extends Controller
                 Rule::unique('central.college_domains', 'hostname'),
             ],
             'admin_name' => ['nullable', 'string', 'max:190'],
-            'admin_username' => ['nullable', 'string', 'max:80', 'alpha_dash:ascii'],
+            'admin_username' => ['nullable', 'string', 'max:190', 'regex:/^[a-zA-Z0-9@._+-]+$/'],
             'admin_password' => ['nullable', 'string', 'min:6', 'max:100'],
         ]);
 
@@ -140,12 +140,15 @@ class PlatformController extends Controller
                     $issuedUsername = 'admin_demo';
                     $issuedPassword = 'Password123!';
                 } else {
-                    $username = Str::lower(trim((string) ($data['admin_username'] ?? 'admin')));
+                    $defaultAdminEmail = $data['email'] ?: "admin@{$domain->hostname}";
+                    $username = Str::lower(trim((string) ($data['admin_username'] ?? ''))) ?: $defaultAdminEmail;
                     $password = trim((string) ($data['admin_password'] ?? ''));
                     if ($password === '') {
-                        $password = 'Nexus@' . random_int(1000, 9999);
+                        $password = '12345678';
                     }
                     $adminName = trim((string) ($data['admin_name'] ?? '')) ?: "{$college->name} Admin";
+
+                    $adminEmail = str_contains($username, '@') ? $username : ($data['email'] ?: "{$username}@{$domain->hostname}");
 
                     $this->createOrUpdateTenantAdmin(
                         $college,
@@ -153,7 +156,7 @@ class PlatformController extends Controller
                         $username,
                         $adminName,
                         $password,
-                        $data['email'] ?? "{$username}@{$domain->hostname}"
+                        $adminEmail
                     );
 
                     $issuedUsername = $username;
@@ -244,7 +247,7 @@ class PlatformController extends Controller
     public function issueAdminCredentials(Request $request, College $college, TenantConnectionManager $connections)
     {
         $data = $request->validate([
-            'username' => ['nullable', 'string', 'max:80', 'alpha_dash:ascii'],
+            'username' => ['nullable', 'string', 'max:190', 'regex:/^[a-zA-Z0-9@._+-]+$/'],
             'name' => ['nullable', 'string', 'max:190'],
             'password' => ['nullable', 'string', 'min:6', 'max:100'],
         ]);
@@ -256,15 +259,16 @@ class PlatformController extends Controller
             ]);
         }
 
-        $username = Str::lower(trim((string) ($data['username'] ?? ''))) ?: 'admin';
+        $primaryDomain = $college->domains->firstWhere('is_primary', true) ?? $college->domains->first();
+        $emailDomain = $primaryDomain?->hostname ?? "{$college->slug}.localhost";
+        $username = Str::lower(trim((string) ($data['username'] ?? ''))) ?: ($college->email ?: "admin@{$emailDomain}");
         $password = trim((string) ($data['password'] ?? ''));
         if ($password === '') {
-            $password = 'Nexus@' . random_int(1000, 9999);
+            $password = '12345678';
         }
         $name = trim((string) ($data['name'] ?? '')) ?: "{$college->name} Admin";
 
-        $primaryDomain = $college->domains->firstWhere('is_primary', true) ?? $college->domains->first();
-        $emailDomain = $primaryDomain?->hostname ?? "{$college->slug}.localhost";
+        $email = str_contains($username, '@') ? $username : ($college->email ?: "{$username}@{$emailDomain}");
 
         try {
             $this->createOrUpdateTenantAdmin(
@@ -273,7 +277,7 @@ class PlatformController extends Controller
                 $username,
                 $name,
                 $password,
-                $college->email ?: "{$username}@{$emailDomain}"
+                $email
             );
 
             DB::connection('central')->table('platform_audit_logs')->insert([
@@ -330,13 +334,15 @@ class PlatformController extends Controller
 
             $role = Role::where('slug', 'college_admin')->firstOrFail();
 
-            $user = TenantUser::where('username', $username)->first();
+            $user = TenantUser::where('username', $username)->orWhere('email', $email)->first();
             if ($user) {
                 $user->update([
                     'name' => $name ?: $user->name,
+                    'username' => $username,
+                    'email' => $email,
                     'password' => Hash::make($password),
                     'status' => 'active',
-                    'must_change_password' => false,
+                    'must_change_password' => true,
                     'activated_at' => $user->activated_at ?? now(),
                 ]);
             } else {
@@ -347,7 +353,7 @@ class PlatformController extends Controller
                     'email' => $email,
                     'password' => Hash::make($password),
                     'status' => 'active',
-                    'must_change_password' => false,
+                    'must_change_password' => true,
                     'activated_at' => now(),
                 ]);
             }

@@ -28,6 +28,7 @@ use App\Http\Controllers\Platform\PlatformAuthController;
 use App\Http\Controllers\Platform\PlatformController;
 use App\Http\Controllers\Portal\ClinicalLogController;
 use App\Http\Controllers\Portal\ParentResultController;
+use App\Http\Controllers\Portal\PortalGuideController;
 use App\Http\Controllers\Portal\StaffLeaveController;
 use App\Http\Controllers\Portal\StudentAttendanceController;
 use App\Http\Controllers\Portal\StudentFinanceController;
@@ -111,6 +112,8 @@ Route::middleware(
             'index',
         ])->name('tenant.dashboard');
 
+        Route::get('/guide', PortalGuideController::class)->name('tenant.guide');
+
         Route::get('/account/change-password',
             [TenantPasswordController::class, 'show']
         )->name('tenant.password.change');
@@ -192,6 +195,16 @@ Route::middleware([
         [CollegeUserController::class, 'store']
     )->name('users.store');
 
+    Route::post('/users/{userId}/update', [
+        CollegeUserController::class,
+        'updateUser',
+    ])->whereNumber('userId')->name('users.update');
+
+    Route::post('/users/{userId}/reset-password', [
+        CollegeUserController::class,
+        'resetUserPassword',
+    ])->whereNumber('userId')->name('users.reset-password');
+
     Route::get('/users/import',
         [BulkUserImportController::class, 'show']
     )->name('users.import');
@@ -217,6 +230,10 @@ Route::middleware([
     Route::get('/', [
         AcademicManagementController::class, 'index',
     ])->name('index');
+
+    Route::post('/quick-setup', [
+        AcademicManagementController::class, 'quickSetup',
+    ])->name('quick-setup');
 
     Route::post('/departments', [
         AcademicManagementController::class, 'department',

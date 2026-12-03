@@ -42,6 +42,7 @@ class TenantAuthController extends Controller
 
         $user = TenantUser::where(function ($query) use ($identifier) {
             $query->where('username', $identifier)
+                ->orWhere('email', $identifier)
                 ->orWhereHas('student.identifiers', function ($identifiers) use ($identifier) {
                     $identifiers->where('normalized_value', $identifier)
                         ->whereNotNull('verified_at');

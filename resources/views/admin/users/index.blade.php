@@ -50,15 +50,26 @@
         </div>
     </div>
 
+    @if($errors->any())
+        <div class="notice err" style="margin-bottom:18px">
+            @foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach
+        </div>
+    @endif
+
     @if(session('status'))
         <div class="notice" style="margin-bottom:18px">{{ session('status') }}</div>
     @endif
 
     @if(session('temporary_password'))
-        <div class="notice" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46;margin-bottom:18px">
-            <strong>✓ Account Created Successfully:</strong> Username <code>{{ session('created_username') }}</code><br>
-            Temporary Password: <strong style="font-size:14px">{{ session('temporary_password') }}</strong>
-            <small style="display:block;margin-top:4px">Give this password to the student/staff member securely. They will be prompted to change it upon first login.</small>
+        <div class="notice" style="background:#ecfdf5;border:1.5px solid #16a34a;color:#065f46;margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+            <div>
+                <strong>✓ Account Ready:</strong> Login Email / Username <code>{{ session('created_username') }}</code><br>
+                Starter Password: <strong style="font-size:15px;color:#b91c1c">{{ session('temporary_password') }}</strong>
+                <small style="display:block;margin-top:4px">They will automatically be required to change this starter password immediately upon first login.</small>
+            </div>
+            <button type="button" class="btn green sm" onclick="navigator.clipboard.writeText('Portal Login\nEmail / Username: {{ session('created_username') }}\nStarter Password: {{ session('temporary_password') }}\nNote: You will be asked to set your new password when you first log in.'); this.textContent='✓ Copied!';">
+                📋 Copy Login Details
+            </button>
         </div>
     @endif
 
@@ -89,7 +100,7 @@
     <!-- Collapsible Account Creation Form -->
     <details id="createSection" class="create-card" @if($errors->any()) open @endif>
         <summary style="font-weight:700;font-size:13px;cursor:pointer;color:#334155">
-            ➕ Create New Student or Staff Account Manually
+            ➕ Create New Student, Teacher, HR, or Admin Account (Email = Username · Starter Password: <code>12345678</code>)
         </summary>
         <form method="POST" action="{{ route('tenant.admin.users.store') }}" style="margin-top:14px">
             @csrf
@@ -108,7 +119,11 @@
                     </select>
                 </div>
                 <div class="form-group">
-                    <label>Roll / Identifier (Student) *</label>
+                    <label>Login Email Address (Used as Username) *</label>
+                    <input type="email" name="email" id="userEmail" value="{{ old('email') }}" placeholder="name@college.edu" oninput="document.getElementById('userUsername').value=this.value">
+                </div>
+                <div class="form-group">
+                    <label>Roll / Identifier (Students Only)</label>
                     <input name="identifier" id="userIdentifier" value="{{ old('identifier') }}" placeholder="e.g. BSN-2025-001">
                 </div>
                 <div class="form-group">
@@ -119,11 +134,11 @@
                     </select>
                 </div>
                 <div class="form-group">
-                    <label>Username (Staff Only)</label>
-                    <input name="username" value="{{ old('username') }}" placeholder="e.g. faculty_1">
+                    <label>Username Override (Auto = Email)</label>
+                    <input name="username" id="userUsername" value="{{ old('username') }}" placeholder="Auto-set to Email">
                 </div>
                 <div class="form-group">
-                    <label>Student Phone</label>
+                    <label>Phone Number</label>
                     <input name="phone" value="{{ old('phone') }}" placeholder="03001234567">
                 </div>
                 <div class="form-group">
@@ -133,10 +148,6 @@
                 <div class="form-group">
                     <label>Father's Phone (Auto Parent Link)</label>
                     <input name="father_phone" value="{{ old('father_phone') }}" placeholder="03007654321">
-                </div>
-                <div class="form-group">
-                    <label>Email Address</label>
-                    <input type="email" name="email" value="{{ old('email') }}" placeholder="student@college.edu">
                 </div>
                 <div class="form-group">
                     <label>Program</label>
@@ -384,12 +395,39 @@
                                 </div>
                             </td>
                             <td style="text-align:right;white-space:nowrap">
-                                @if($student)
-                                    <a href="{{ route('tenant.admin.students.show', $student->id) }}" class="btn sm" style="padding:4px 9px;font-size:11px">All Data →</a>
-                                    <a href="{{ route('tenant.admin.students.id-card', $student->id) }}" target="_blank" class="btn gray sm" style="padding:4px 9px;font-size:11px">🪪 ID Card</a>
-                                @else
-                                    <span style="color:var(--muted);font-size:11px">—</span>
-                                @endif
+                                <div style="display:flex;gap:5px;justify-content:flex-end;flex-wrap:wrap">
+                                    @if($student)
+                                        <a href="{{ route('tenant.admin.students.show', $student->id) }}" class="btn sm" style="padding:4px 9px;font-size:11px">All Data →</a>
+                                        <a href="{{ route('tenant.admin.students.id-card', $student->id) }}" target="_blank" class="btn gray sm" style="padding:4px 9px;font-size:11px">🪪 ID Card</a>
+                                    @endif
+                                    <form method="POST" action="{{ route('tenant.admin.users.reset-password', $user->id) }}" style="display:inline" onsubmit="return confirm('Reset password for {{ addslashes($user->name) }} to starter password 12345678 and require password change on next login?');">
+                                        @csrf
+                                        <button type="submit" class="btn gray sm" style="padding:4px 9px;font-size:11px" title="Reset starter password to 12345678 & force change on login">🔑 Reset Pwd</button>
+                                    </form>
+                                </div>
+                                <details style="margin-top:6px;text-align:left">
+                                    <summary style="cursor:pointer;font-size:11px;font-weight:700;color:#2563eb;list-style:none">⚙ Edit / Change User</summary>
+                                    <form method="POST" action="{{ route('tenant.admin.users.update', $user->id) }}" style="margin-top:6px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px;min-width:250px;display:grid;gap:6px">
+                                        @csrf
+                                        <input name="name" value="{{ $user->name }}" placeholder="Full name" required style="padding:5px 8px;border:1px solid #cbd5e1;border-radius:5px;font-size:11.5px">
+                                        <input type="email" name="email" value="{{ $user->email }}" placeholder="Email (becomes username)" style="padding:5px 8px;border:1px solid #cbd5e1;border-radius:5px;font-size:11.5px">
+                                        @php $primaryRoleSlug = $user->roles->first()?->slug ?? 'student'; @endphp
+                                        <select name="role" style="padding:5px 8px;border:1px solid #cbd5e1;border-radius:5px;font-size:11.5px;background:#fff">
+                                            @foreach($roles as $r)
+                                                <option value="{{ $r->slug }}" @selected($primaryRoleSlug === $r->slug)>{{ $r->name }}</option>
+                                            @endforeach
+                                        </select>
+                                        <select name="status" style="padding:5px 8px;border:1px solid #cbd5e1;border-radius:5px;font-size:11.5px;background:#fff">
+                                            <option value="active" @selected($user->status === 'active')>Active</option>
+                                            <option value="suspended" @selected($user->status === 'suspended')>Suspended</option>
+                                            <option value="pending_activation" @selected($user->status === 'pending_activation')>Pending</option>
+                                        </select>
+                                        <label style="font-size:11px;display:flex;align-items:center;gap:5px;color:#475569">
+                                            <input type="checkbox" name="sync_username_to_email" value="1" checked style="width:auto"> Sync username = email
+                                        </label>
+                                        <button type="submit" class="btn sm" style="padding:5px 9px;font-size:11px">Save Changes</button>
+                                    </form>
+                                </details>
                             </td>
                         </tr>
                     @empty

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicClass;
 use App\Models\AcademicSession;
 use App\Models\AcademicTerm;
 use App\Models\Cohort;
@@ -15,6 +16,7 @@ use App\Models\Subject;
 use App\Models\TeacherAssignment;
 use App\Models\TenantUser;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -31,6 +33,9 @@ class AcademicManagementController extends Controller
             'subjects' => Subject::orderBy('name')->get(),
             'terms' => AcademicTerm::with(['program', 'session'])
                 ->orderByDesc('created_at')->get(),
+            'classes' => AcademicClass::with(['program', 'cohort', 'term', 'classTeacher'])
+                ->withCount(['memberships' => fn ($q) => $q->where('status', 'active')])
+                ->orderBy('class_code')->get(),
             'offerings' => CourseOffering::with([
                 'term.program', 'term.session', 'subject',
                 'cohort', 'teachers',
@@ -361,6 +366,111 @@ class AcademicManagementController extends Controller
         });
 
         return $this->success('Student enrolled in academic semester.');
+    }
+
+    public function quickSetup(Request $request)
+    {
+        $data = $request->validate([
+            'program_code' => ['required', 'string', 'max:30'],
+            'program_name' => ['required', 'string', 'max:190'],
+            'duration_semesters' => ['required', 'integer', 'min:1', 'max:20'],
+            'session_name' => ['required', 'string', 'max:100'],
+            'starting_year' => ['required', 'integer', 'min:2000', 'max:2100'],
+            'semester_number' => ['required', 'integer', 'min:1', 'max:20'],
+            'sections' => ['required', 'string', 'max:60'],
+            'class_capacity' => ['nullable', 'integer', 'min:1', 'max:500'],
+        ]);
+
+        $programCode = strtoupper(trim($data['program_code']));
+        $year = (int) $data['starting_year'];
+        $sem = (int) $data['semester_number'];
+        $sections = collect(explode(',', $data['sections']))
+            ->map(fn ($s) => strtoupper(trim($s)))
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($sections->isEmpty()) {
+            $sections = collect(['A']);
+        }
+
+        $createdCount = 0;
+
+        DB::connection('tenant')->transaction(function () use ($data, $programCode, $year, $sem, $sections, &$createdCount) {
+            $dept = Department::firstOrCreate(
+                ['code' => 'NURSING'],
+                ['name' => 'Department of Nursing', 'status' => 'active']
+            );
+
+            $program = Program::firstOrCreate(
+                ['code' => $programCode],
+                [
+                    'department_id' => $dept->id,
+                    'name' => trim($data['program_name']),
+                    'award_title' => trim($data['program_name']),
+                    'duration_semesters' => (int) $data['duration_semesters'],
+                    'status' => 'active',
+                ]
+            );
+
+            $session = AcademicSession::where('name', trim($data['session_name']))->first();
+            if (! $session) {
+                AcademicSession::query()->update(['is_current' => false]);
+                $session = AcademicSession::create([
+                    'name' => trim($data['session_name']),
+                    'starts_on' => "{$year}-01-01",
+                    'ends_on' => ($year + 1) . '-12-31',
+                    'status' => 'active',
+                    'is_current' => true,
+                ]);
+            }
+
+            $cohortCode = "{$programCode}-{$year}";
+            $cohort = Cohort::firstOrCreate(
+                ['code' => $cohortCode],
+                [
+                    'program_id' => $program->id,
+                    'name' => "{$program->name} Batch {$year}",
+                    'starting_year' => $year,
+                    'expected_graduation_year' => $year + max(1, (int) ceil($data['duration_semesters'] / 2)),
+                    'status' => 'active',
+                ]
+            );
+
+            $term = AcademicTerm::firstOrCreate(
+                [
+                    'program_id' => $program->id,
+                    'academic_session_id' => $session->id,
+                    'semester_number' => $sem,
+                ],
+                [
+                    'starts_on' => now()->toDateString(),
+                    'ends_on' => now()->addMonths(6)->toDateString(),
+                    'status' => 'active',
+                ]
+            );
+
+            foreach ($sections as $section) {
+                $classCode = "{$cohortCode}-S{$sem}-{$section}";
+                $existing = AcademicClass::where('class_code', $classCode)->first();
+                if (! $existing) {
+                    AcademicClass::create([
+                        'class_code' => $classCode,
+                        'name' => "{$program->code} ({$year}) Sem {$sem} — Section {$section}",
+                        'program_id' => $program->id,
+                        'academic_term_id' => $term->id,
+                        'cohort_id' => $cohort->id,
+                        'section' => $section,
+                        'capacity' => $data['class_capacity'] ?? 60,
+                        'status' => 'active',
+                        'created_by' => Auth::guard('tenant')->id(),
+                    ]);
+                    $createdCount++;
+                }
+            }
+        });
+
+        return $this->success("Express setup complete: {$programCode} ({$year}) Semester {$sem} with Section(s) " . $sections->implode(', ') . " is ready ({$createdCount} class(es) added).");
     }
 
     private function success(string $message)

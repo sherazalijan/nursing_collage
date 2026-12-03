@@ -606,15 +606,63 @@
 </table>
 
 <div class="callout avoid-break">
-    <strong>Quick Guide: How to Start the Demo Server in 30 Seconds</strong><br>
+    <strong>Universal Security Rule for All Newly Created Users (Every Role)</strong><br>
+    • <strong>Username = Email Address:</strong> Every Admin, HR Manager, Accountant, Faculty Member, Student, and Auto-Parent logs in using their registered email (students may also enter their Roll Number).<br>
+    • <strong>Easy First-Time Starter Password:</strong> Every newly created or reset account starts with <code class="pwd">12345678</code>.<br>
+    • <strong>Mandatory Password Change:</strong> Upon first login, NEXUS automatically locks the portal until the user enters their starter password and sets their own personal password (8+ characters).
+</div>
+
+<!-- PAGE 4: COMPLETE STEP-BY-STEP OPERATING MANUAL FOR ALL ROLES -->
+<div class="page-break"></div>
+
+<h2>6. Complete Step-by-Step Usage Playbooks (Organized by Section &amp; Role)</h2>
+<p>Follow the numbered sequence inside each role section. An interactive version with direct <strong>"Open Page →"</strong> buttons is also built directly into the sidebar under <strong>📖 Step-by-step guide</strong> (<code>/guide</code>).</p>
+
+<div class="module-grid">
+    <div class="module-card avoid-break" style="border-left:4px solid #2563eb;">
+        <h4>🛡 Section A — College Admin Master Sequence</h4>
+        <p style="margin-bottom:4px;"><strong>Step 1 · Academic Setup:</strong> Open <em>Academics → Express 1-Click Setup</em>. Enter Program (e.g. <code>BSN</code>), Year, Semester, and Sections (<code>A, B</code>) to build all classes at once.</p>
+        <p style="margin-bottom:4px;"><strong>Step 2 · Add HR &amp; Accountant:</strong> Go to <em>Users &amp; Students → Add Account</em>. Select Role (<code>HR</code>, <code>Accountant</code>), enter their <strong>Email</strong> (becomes Username). Give them starter password <code>12345678</code>.</p>
+        <p style="margin-bottom:4px;"><strong>Step 3 · Add Teachers &amp; Faculty:</strong> Create each teacher with their <strong>Email</strong> and Role <code>Teacher</code>. Assign subjects in <em>Academics → Step 4</em> and set Class Teachers.</p>
+        <p style="margin-bottom:4px;"><strong>Step 4 · Add Single / Bulk Students:</strong> Open <em>Bulk Student Import</em>, pick the target <strong>Class &amp; Section</strong>, upload CSV. Students are enrolled &amp; Parent logins auto-created.</p>
+        <p style="margin-bottom:0;"><strong>Step 5 · Edit / Change or Reset User:</strong> In <em>Users &amp; Students</em>, click <strong>⚙ Edit / Change User</strong> to update any user's Role, Email, or Status, or <strong>🔑 Reset Pwd</strong> to reset back to <code>12345678</code>.</p>
+    </div>
+
+    <div class="module-card avoid-break" style="border-left:4px solid #7c3aed;">
+        <h4>🧑‍💼 Section B — HR Manager Sequence</h4>
+        <p style="margin-bottom:4px;"><strong>Step 1 · Link Staff Profiles:</strong> Open <em>HR &amp; Staff</em>, select newly added teachers/staff, assign Employee #, Department, Designation &amp; Base Salary.</p>
+        <p style="margin-bottom:4px;"><strong>Step 2 · Biometric Device Setup:</strong> Open <em>Biometric Devices</em>, register thumb-scanner IP/Key, and map each faculty member's machine ID.</p>
+        <p style="margin-bottom:4px;"><strong>Step 3 · Attendance &amp; Leaves:</strong> Review faculty daily check-in/out logs and approve/reject leave requests in 1 click.</p>
+        <p style="margin-bottom:0;"><strong>Step 4 · Monthly Payroll &amp; Payslips:</strong> Open <em>Payroll</em>, select Month, click Calculate Payroll, and download PDF salary slips for distribution.</p>
+    </div>
+
+    <div class="module-card avoid-break" style="border-left:4px solid #059669;">
+        <h4>👩‍🏫 Section C — Every Faculty Member / Teacher</h4>
+        <p style="margin-bottom:4px;"><strong>Step 1 · First Login &amp; Password:</strong> Sign in with your <strong>Email Address</strong> and starter password <code>12345678</code>. Replace it immediately on the mandatory password screen.</p>
+        <p style="margin-bottom:4px;"><strong>Step 2 · View Timetable &amp; Subjects:</strong> Open <em>Overview</em> or <em>Timetable</em> to check weekly classes, rooms &amp; sections.</p>
+        <p style="margin-bottom:4px;"><strong>Step 3 · Mark Daily Attendance:</strong> Go to <em>Attendance</em>, pick your course/class &amp; date, mark Present/Absent/Late, and save.</p>
+        <p style="margin-bottom:4px;"><strong>Step 4 · Enter Sessional / Exam Marks:</strong> Go to <em>Examinations</em>, enter marks for your assigned subject components, and submit to Exam Controller.</p>
+        <p style="margin-bottom:0;"><strong>Step 5 · Leave Requests:</strong> Use <em>My Leaves</em> in the sidebar to check balances and apply for leave.</p>
+    </div>
+
+    <div class="module-card avoid-break" style="border-left:4px solid #ea580c;">
+        <h4>💳 Section D — Accountant, Exam, Clinical, Student &amp; Parent</h4>
+        <p style="margin-bottom:4px;"><strong>Accountant:</strong> 1) Save Bank Name, Account #, Branch Code &amp; IBAN in <em>Finance → Bank &amp; Challan Settings</em> → 2) Choose Challan Type &amp; issue batch fee invoices → 3) Override any invoice bank/type inline &amp; print 3-copy PDF vouchers.</p>
+        <p style="margin-bottom:4px;"><strong>Exam &amp; Clinical:</strong> Exam Controller sets grading rules &amp; publishes results; Clinical Lead tracks hospital ward logs &amp; competencies.</p>
+        <p style="margin-bottom:0;"><strong>Student &amp; Auto-Parent:</strong> Log in with registered Email (or Roll No) + <code>12345678</code> → set personal password → download fee challan PDFs, view attendance %, and print transcripts.</p>
+    </div>
+</div>
+
+<div class="callout avoid-break">
+    <strong>Quick Guide: How to Start the Local Server in 30 Seconds</strong><br>
     1. Start PostgreSQL database container: <code>docker compose up -d</code><br>
-    2. Start the application server: <code>php artisan serve --host=0.0.0.0 --port=8000</code><br>
-    3. Open in Chrome/Safari: <code>http://demo.localhost:8000/login</code> (or <code>http://localhost:8000/platform/login</code> for Platform Admin).
+    2. Start the web server: <code>php artisan serve --host=0.0.0.0 --port=8000</code><br>
+    3. Open in browser: <code>http://demo.localhost:8000/login</code> · <code>http://testing-phase.localhost:8000/login</code> · <code>http://localhost:8000/platform/login</code>
 </div>
 
 <div class="footer-note">
-    <span><strong>NEXUS Nursing College ERP</strong> · Official Product &amp; Access Documentation</span>
-    <span>Contact: <strong>Sheraz Ali Jan</strong> · WhatsApp / Call: <strong>0342599886</strong></span>
+    <span><strong>NEXUS Nursing College ERP</strong> · Official Product, Workflows &amp; Access Documentation</span>
+    <span>Prepared By: <strong>Sheraz Ali Jan</strong> · WhatsApp / Call: <strong>0342599886</strong></span>
 </div>
 
 </body>
