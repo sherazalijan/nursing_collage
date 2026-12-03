@@ -38,6 +38,28 @@
                 <div class="muted" style="margin-top:4px; font-size:11.5px;">For local testing on your machine, use a hostname ending in <code>.localhost</code> (e.g. <code>peshawar.localhost</code>). Additional custom domains can be added later!</div>
             </div>
 
+            <!-- Initial College Admin Login -->
+            <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:16px; margin-bottom:20px;">
+                <div style="font-weight:700; font-size:13px; color:#1e3a8a; margin-bottom:4px;">🔐 Initial College Admin Account</div>
+                <div class="muted" style="margin-bottom:12px; font-size:11.5px;">
+                    Automatically creates the first Admin login for this college and displays its username &amp; password on the next screen.
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px;">
+                    <div>
+                        <label for="admin_name" style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Admin Name</label>
+                        <input id="admin_name" name="admin_name" value="{{ old('admin_name') }}" placeholder="e.g. Principal / Admin" style="width:100%; padding:9px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px; background:#fff;">
+                    </div>
+                    <div>
+                        <label for="admin_username" style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Admin Username</label>
+                        <input id="admin_username" name="admin_username" value="{{ old('admin_username', 'admin') }}" placeholder="admin" style="width:100%; padding:9px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px; background:#fff; font-family:monospace;">
+                    </div>
+                    <div>
+                        <label for="admin_password" style="display:block; font-size:12px; font-weight:700; margin-bottom:4px;">Admin Password</label>
+                        <input id="admin_password" name="admin_password" type="text" value="{{ old('admin_password') }}" placeholder="Leave blank to auto-generate" style="width:100%; padding:9px 12px; border:1px solid var(--line); border-radius:6px; font-size:13px; background:#fff; font-family:monospace;">
+                    </div>
+                </div>
+            </div>
+
             <!-- Pre-seeding and activation options -->
             <div style="background:#f8fafc; border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:24px;">
                 <div style="font-weight:700; font-size:13px; color:var(--ink); margin-bottom:10px;">Setup & Onboarding Preferences</div>

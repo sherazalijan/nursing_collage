@@ -5,11 +5,17 @@ namespace App\Http\Controllers\Platform;
 use App\Http\Controllers\Controller;
 use App\Models\College;
 use App\Models\CollegeDomain;
+use App\Models\Role;
+use App\Models\Student;
+use App\Models\TenantUser;
 use App\Services\Tenancy\CollegeProvisioner;
+use App\Services\Tenancy\TenantConnectionManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -62,7 +68,7 @@ class PlatformController extends Controller
         return view('platform.create-college');
     }
 
-    public function storeCollege(Request $request, CollegeProvisioner $provisioner)
+    public function storeCollege(Request $request, CollegeProvisioner $provisioner, TenantConnectionManager $connections)
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -76,6 +82,9 @@ class PlatformController extends Controller
                 'regex:/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$/i',
                 Rule::unique('central.college_domains', 'hostname'),
             ],
+            'admin_name' => ['nullable', 'string', 'max:190'],
+            'admin_username' => ['nullable', 'string', 'max:80', 'alpha_dash:ascii'],
+            'admin_password' => ['nullable', 'string', 'min:6', 'max:100'],
         ]);
 
         $data['slug'] = Str::lower($data['slug']);
@@ -122,6 +131,36 @@ class PlatformController extends Controller
                 }
             }
 
+            $issuedUsername = null;
+            $issuedPassword = null;
+
+            $college->load('database');
+            if ($college->database?->status === 'ready') {
+                if ($request->boolean('seed_demo') && empty($data['admin_username']) && empty($data['admin_password'])) {
+                    $issuedUsername = 'admin_demo';
+                    $issuedPassword = 'Password123!';
+                } else {
+                    $username = Str::lower(trim((string) ($data['admin_username'] ?? 'admin')));
+                    $password = trim((string) ($data['admin_password'] ?? ''));
+                    if ($password === '') {
+                        $password = 'Nexus@' . random_int(1000, 9999);
+                    }
+                    $adminName = trim((string) ($data['admin_name'] ?? '')) ?: "{$college->name} Admin";
+
+                    $this->createOrUpdateTenantAdmin(
+                        $college,
+                        $connections,
+                        $username,
+                        $adminName,
+                        $password,
+                        $data['email'] ?? "{$username}@{$domain->hostname}"
+                    );
+
+                    $issuedUsername = $username;
+                    $issuedPassword = $password;
+                }
+            }
+
             DB::connection('central')->table('platform_audit_logs')->insert([
                 'college_id' => $college->id,
                 'actor_type' => 'super_admin',
@@ -134,14 +173,23 @@ class PlatformController extends Controller
                     'hostname' => $domain->hostname,
                     'local_domain' => $isLocalDomain,
                     'demo_seeded' => $request->boolean('seed_demo'),
+                    'admin_username' => $issuedUsername,
                 ]),
                 'ip_address' => $request->ip(),
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
 
+            $loginUrl = "http://{$domain->hostname}" . ($isLocalDomain ? ':8000' : '') . '/login';
+
             $response = redirect()->route('platform.colleges.show', $college)
                 ->with('success', "College database provisioned successfully: {$college->name}");
+
+            if ($issuedUsername && $issuedPassword) {
+                $response->with('created_admin_username', $issuedUsername)
+                    ->with('created_admin_password', $issuedPassword)
+                    ->with('created_login_url', $loginUrl);
+            }
 
             if (!$isLocalDomain && !$domain->verified_at) {
                 $response->with('dns_name', "_nexus-verification.{$domain->hostname}")
@@ -162,11 +210,152 @@ class PlatformController extends Controller
         }
     }
 
-    public function showCollege(College $college)
+    public function showCollege(College $college, TenantConnectionManager $connections)
     {
         $college->load(['database', 'domains', 'subscriptions']);
 
-        return view('platform.college-show', compact('college'));
+        $collegeAdmins = collect();
+        $totalUsersCount = 0;
+        $studentCount = 0;
+
+        if ($college->database?->status === 'ready') {
+            try {
+                $this->connectCollegeTenant($college, $connections);
+                $collegeAdmins = TenantUser::whereHas('roles', fn ($q) => $q->where('slug', 'college_admin'))
+                    ->orderBy('id')
+                    ->get();
+                $totalUsersCount = TenantUser::count();
+                $studentCount = Student::count();
+            } catch (Throwable $e) {
+                Log::warning("Unable to inspect tenant users for {$college->slug}: " . $e->getMessage());
+            } finally {
+                DB::purge('tenant');
+            }
+        }
+
+        return view('platform.college-show', compact(
+            'college',
+            'collegeAdmins',
+            'totalUsersCount',
+            'studentCount'
+        ));
+    }
+
+    public function issueAdminCredentials(Request $request, College $college, TenantConnectionManager $connections)
+    {
+        $data = $request->validate([
+            'username' => ['nullable', 'string', 'max:80', 'alpha_dash:ascii'],
+            'name' => ['nullable', 'string', 'max:190'],
+            'password' => ['nullable', 'string', 'min:6', 'max:100'],
+        ]);
+
+        $college->load(['database', 'domains']);
+        if ($college->database?->status !== 'ready') {
+            return back()->withErrors([
+                'admin_credentials' => 'College tenant database is not ready yet.',
+            ]);
+        }
+
+        $username = Str::lower(trim((string) ($data['username'] ?? ''))) ?: 'admin';
+        $password = trim((string) ($data['password'] ?? ''));
+        if ($password === '') {
+            $password = 'Nexus@' . random_int(1000, 9999);
+        }
+        $name = trim((string) ($data['name'] ?? '')) ?: "{$college->name} Admin";
+
+        $primaryDomain = $college->domains->firstWhere('is_primary', true) ?? $college->domains->first();
+        $emailDomain = $primaryDomain?->hostname ?? "{$college->slug}.localhost";
+
+        try {
+            $this->createOrUpdateTenantAdmin(
+                $college,
+                $connections,
+                $username,
+                $name,
+                $password,
+                $college->email ?: "{$username}@{$emailDomain}"
+            );
+
+            DB::connection('central')->table('platform_audit_logs')->insert([
+                'college_id' => $college->id,
+                'actor_type' => 'super_admin',
+                'actor_id' => Auth::guard('platform')->id(),
+                'action' => 'college.admin_credentials_issued',
+                'subject_type' => College::class,
+                'subject_id' => (string) $college->id,
+                'metadata' => json_encode(['username' => $username]),
+                'ip_address' => $request->ip(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $loginUrl = $primaryDomain
+                ? 'http://' . $primaryDomain->hostname . (str_ends_with($primaryDomain->hostname, '.localhost') ? ':8000' : '') . '/login'
+                : url('/login');
+
+            return back()
+                ->with('success', "College Admin login ready for {$college->name} ({$username}).")
+                ->with('created_admin_username', $username)
+                ->with('created_admin_password', $password)
+                ->with('created_login_url', $loginUrl);
+        } catch (Throwable $e) {
+            return back()->withErrors([
+                'admin_credentials' => 'Failed to create/reset College Admin account: ' . $e->getMessage(),
+            ]);
+        }
+    }
+
+    private function connectCollegeTenant(College $college, TenantConnectionManager $connections): void
+    {
+        $credentials = json_decode(
+            Crypt::decryptString($college->database->encrypted_credentials),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+
+        $connections->connect($credentials);
+    }
+
+    private function createOrUpdateTenantAdmin(
+        College $college,
+        TenantConnectionManager $connections,
+        string $username,
+        string $name,
+        string $password,
+        string $email
+    ): void {
+        try {
+            $this->connectCollegeTenant($college, $connections);
+
+            $role = Role::where('slug', 'college_admin')->firstOrFail();
+
+            $user = TenantUser::where('username', $username)->first();
+            if ($user) {
+                $user->update([
+                    'name' => $name ?: $user->name,
+                    'password' => Hash::make($password),
+                    'status' => 'active',
+                    'must_change_password' => false,
+                    'activated_at' => $user->activated_at ?? now(),
+                ]);
+            } else {
+                $user = TenantUser::create([
+                    'public_id' => (string) Str::uuid(),
+                    'name' => $name,
+                    'username' => $username,
+                    'email' => $email,
+                    'password' => Hash::make($password),
+                    'status' => 'active',
+                    'must_change_password' => false,
+                    'activated_at' => now(),
+                ]);
+            }
+
+            $user->roles()->syncWithoutDetaching([$role->id]);
+        } finally {
+            DB::purge('tenant');
+        }
     }
 
     public function addDomain(Request $request, College $college)

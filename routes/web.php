@@ -775,6 +775,10 @@ Route::prefix('platform')->name('platform.')->group(function () {
         Route::post('/colleges/{college}/seed-demo', [
             PlatformController::class, 'seedDemo',
         ])->name('colleges.seed-demo');
+
+        Route::post('/colleges/{college}/admin-credentials', [
+            PlatformController::class, 'issueAdminCredentials',
+        ])->name('colleges.admin-credentials');
     });
 });
 

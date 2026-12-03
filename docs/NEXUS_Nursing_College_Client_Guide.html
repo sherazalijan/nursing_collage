@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>NEXUS Nursing College ERP — System Documentation & Portal Guide</title>
+<style>
+    @page {
+        size: A4;
+        margin: 14mm 14mm 14mm 14mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        color: #0f172a;
+        background: #ffffff;
+        font-size: 10.5pt;
+        line-height: 1.48;
+    }
+    .page-break { page-break-before: always; }
+    .avoid-break { break-inside: avoid; page-break-inside: avoid; }
+
+    /* Brand Header */
+    .brand-hero {
+        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 65%, #1d4ed8 100%);
+        color: #ffffff;
+        border-radius: 12px;
+        padding: 22px 26px;
+        margin-bottom: 16px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .logo-lockup {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+    .logo-title {
+        font-size: 28pt;
+        font-weight: 900;
+        letter-spacing: 3px;
+        margin: 0;
+        line-height: 1;
+    }
+    .logo-sub {
+        font-size: 10.5pt;
+        color: #bfdbfe;
+        margin-top: 4px;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+    }
+    .contact-underneath {
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(255,255,255,0.22);
+        font-size: 11pt;
+        font-weight: 700;
+        color: #ffffff;
+    }
+    .contact-underneath span {
+        color: #93c5fd;
+        font-weight: 600;
+        margin-right: 12px;
+    }
+    .hero-badge {
+        text-align: right;
+        background: rgba(255,255,255,0.12);
+        border: 1px solid rgba(255,255,255,0.25);
+        padding: 10px 14px;
+        border-radius: 10px;
+        font-size: 9pt;
+        line-height: 1.45;
+    }
+    .hero-badge strong {
+        display: block;
+        font-size: 10.5pt;
+        color: #ffffff;
+        margin-bottom: 2px;
+    }
+
+    h2 {
+        font-size: 13.5pt;
+        font-weight: 800;
+        color: #0f172a;
+        margin: 14px 0 8px 0;
+        padding-bottom: 5px;
+        border-bottom: 2px solid #2563eb;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    h3 {
+        font-size: 11pt;
+        font-weight: 700;
+        color: #1e3a8a;
+        margin: 10px 0 5px 0;
+    }
+    p { margin: 0 0 8px 0; color: #334155; }
+
+    .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+        margin: 12px 0 14px 0;
+    }
+    .kpi {
+        background: #f8fafc;
+        border: 1px solid #cbd5e1;
+        border-top: 3px solid #2563eb;
+        border-radius: 8px;
+        padding: 9px 11px;
+    }
+    .kpi-num {
+        font-size: 15pt;
+        font-weight: 900;
+        color: #0f172a;
+        line-height: 1.15;
+    }
+    .kpi-label {
+        font-size: 8.5pt;
+        color: #475569;
+        font-weight: 600;
+        margin-top: 2px;
+    }
+
+    .diagram-box {
+        background: #f8fafc;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        padding: 12px;
+        margin: 10px 0 14px 0;
+    }
+    .diagram-caption {
+        font-size: 8.8pt;
+        font-weight: 700;
+        color: #1e3a8a;
+        text-transform: uppercase;
+        letter-spacing: 0.6px;
+        margin-bottom: 8px;
+    }
+
+    .module-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-top: 8px;
+    }
+    .module-card {
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 10px 12px;
+    }
+    .module-card h4 {
+        margin: 0 0 4px 0;
+        font-size: 10pt;
+        font-weight: 800;
+        color: #0f172a;
+    }
+    .module-card p {
+        margin: 0;
+        font-size: 9pt;
+        color: #475569;
+        line-height: 1.4;
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 8px 0 12px 0;
+        font-size: 9pt;
+    }
+    th {
+        background: #0f172a;
+        color: #ffffff;
+        text-align: left;
+        padding: 7px 9px;
+        font-size: 8.5pt;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+    }
+    td {
+        padding: 6.5px 9px;
+        border-bottom: 1px solid #e2e8f0;
+        vertical-align: top;
+    }
+    tr:nth-child(even) td { background: #f8fafc; }
+    code {
+        background: #eff6ff;
+        color: #1d4ed8;
+        padding: 1.5px 5px;
+        border-radius: 4px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 8.8pt;
+        font-weight: 700;
+    }
+    .pwd {
+        background: #fef2f2;
+        color: #b91c1c;
+    }
+    .pill {
+        display: inline-block;
+        background: #dcfce7;
+        color: #166534;
+        font-weight: 700;
+        font-size: 8pt;
+        padding: 1.5px 7px;
+        border-radius: 999px;
+    }
+    .callout {
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        border-left: 4px solid #2563eb;
+        border-radius: 8px;
+        padding: 10px 14px;
+        margin: 10px 0;
+        font-size: 9.3pt;
+    }
+    .footer-note {
+        margin-top: 14px;
+        padding-top: 8px;
+        border-top: 1px solid #cbd5e1;
+        display: flex;
+        justify-content: space-between;
+        font-size: 8.5pt;
+        color: #64748b;
+    }
+</style>
+</head>
+<body>
+
+<!-- PAGE 1: BRANDING, EXECUTIVE SUMMARY & ARCHITECTURE DIAGRAM -->
+<div class="brand-hero">
+    <div>
+        <div class="logo-lockup">
+            <!-- Embedded Clean Vector NEXUS Logo -->
+            <svg width="56" height="56" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <rect width="64" height="64" rx="14" fill="#2563EB"/>
+                <rect x="3" y="3" width="58" height="58" rx="12" stroke="#93C5FD" stroke-width="2" stroke-opacity="0.6"/>
+                <path d="M18 46V18H24.5L40 36.5V18H46V46H39.5L24 27.5V46H18Z" fill="#FFFFFF"/>
+                <circle cx="48" cy="16" r="4.5" fill="#34D399"/>
+            </svg>
+            <div>
+                <h1 class="logo-title">NEXUS</h1>
+                <div class="logo-sub">Multi-Tenant Nursing College ERP &amp; Campus Automation Suite</div>
+            </div>
+        </div>
+        <div class="contact-underneath">
+            <span>Prepared By:</span> Sheraz Ali Jan &nbsp;&nbsp;|&nbsp;&nbsp; <span>Phone / WhatsApp:</span> 0342599886
+        </div>
+    </div>
+    <div class="hero-badge">
+        <strong>Client Overview &amp; Portal Guide</strong>
+        PNC-Aligned Nursing Education ERP<br>
+        Isolated PostgreSQL Per College<br>
+        Ready for Instant Demo &amp; Live Rollout
+    </div>
+</div>
+
+<p>
+    <strong>NEXUS</strong> is an all-in-one institutional management system purpose-built for Nursing Colleges (BS Nursing, Post-RN, LHV, CNA, and Allied Health programs). Every college receives its own isolated PostgreSQL database, dedicated domain/subdomain, role-based portals, customizable bank fee challans, and automatic parent notifications.
+</p>
+
+<div class="kpi-grid">
+    <div class="kpi">
+        <div class="kpi-num">13 Roles</div>
+        <div class="kpi-label">Principal, Admin, HOD, Accountant, Exam, Teacher, Student &amp; Parent Portals</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-num">1-DB / College</div>
+        <div class="kpi-label">Strict PostgreSQL Database Isolation per Institution</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-num">All-in-One</div>
+        <div class="kpi-label">Class, Section, Attendance, Fee &amp; Results in One Unified View</div>
+    </div>
+    <div class="kpi">
+        <div class="kpi-num">Auto Parent</div>
+        <div class="kpi-label">Parent Account Auto-Created with Every Student &amp; WhatsApp Ready</div>
+    </div>
+</div>
+
+<h2>1. Multi-Tenant SaaS Architecture Diagram</h2>
+<div class="diagram-box avoid-break">
+    <div class="diagram-caption">How NEXUS Isolates Every Nursing College Safely</div>
+    <svg viewBox="0 0 760 225" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, Arial, sans-serif">
+        <!-- Platform Top Box -->
+        <rect x="210" y="8" width="340" height="48" rx="8" fill="#0F172A"/>
+        <text x="380" y="29" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="800">NEXUS PLATFORM SUPER ADMIN</text>
+        <text x="380" y="45" text-anchor="middle" fill="#93C5FD" font-size="10">localhost:8000/platform · Provisions Colleges, Domains &amp; Admin Logins</text>
+
+        <!-- Connecting Lines -->
+        <line x1="380" y1="56" x2="380" y2="76" stroke="#64748B" stroke-width="2"/>
+        <line x1="130" y1="76" x2="630" y2="76" stroke="#64748B" stroke-width="2"/>
+        <line x1="130" y1="76" x2="130" y2="96" stroke="#64748B" stroke-width="2"/>
+        <line x1="380" y1="76" x2="380" y2="96" stroke="#64748B" stroke-width="2"/>
+        <line x1="630" y1="76" x2="630" y2="96" stroke="#64748B" stroke-width="2"/>
+
+        <!-- College A -->
+        <rect x="20" y="96" width="220" height="118" rx="9" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
+        <text x="130" y="117" text-anchor="middle" fill="#1E3A8A" font-size="11.5" font-weight="800">Demo Nursing College</text>
+        <text x="130" y="133" text-anchor="middle" fill="#2563EB" font-size="9.5" font-weight="700">demo.localhost:8000</text>
+        <rect x="38" y="144" width="184" height="56" rx="6" fill="#FFFFFF" stroke="#BFDBFE"/>
+        <text x="130" y="162" text-anchor="middle" fill="#0F172A" font-size="9.5" font-weight="700">Isolated PostgreSQL DB #1</text>
+        <text x="130" y="177" text-anchor="middle" fill="#475569" font-size="8.5">950 Students · 35 Faculty · Classes A/B</text>
+        <text x="130" y="191" text-anchor="middle" fill="#047857" font-size="8.5" font-weight="700">Fee Challans, Results, Biometric Logs</text>
+
+        <!-- College B -->
+        <rect x="270" y="96" width="220" height="118" rx="9" fill="#ECFDF5" stroke="#16A34A" stroke-width="1.8"/>
+        <text x="380" y="117" text-anchor="middle" fill="#065F46" font-size="11.5" font-weight="800">Testing Phase College</text>
+        <text x="380" y="133" text-anchor="middle" fill="#15803D" font-size="9.5" font-weight="700">testing-phase.localhost:8000</text>
+        <rect x="288" y="144" width="184" height="56" rx="6" fill="#FFFFFF" stroke="#A7F3D0"/>
+        <text x="380" y="162" text-anchor="middle" fill="#0F172A" font-size="9.5" font-weight="700">Isolated PostgreSQL DB #2</text>
+        <text x="380" y="177" text-anchor="middle" fill="#475569" font-size="8.5">Fresh Clean Tenant + Custom Domain</text>
+        <text x="380" y="191" text-anchor="middle" fill="#047857" font-size="8.5" font-weight="700">Dedicated Admin Login Ready</text>
+
+        <!-- College C -->
+        <rect x="520" y="96" width="220" height="118" rx="9" fill="#FAF5FF" stroke="#7C3AED" stroke-width="1.8"/>
+        <text x="630" y="117" text-anchor="middle" fill="#5B21B6" font-size="11.5" font-weight="800">Any Client College Domain</text>
+        <text x="630" y="133" text-anchor="middle" fill="#6D28D9" font-size="9.5" font-weight="700">portal.yourcollege.edu.pk</text>
+        <rect x="538" y="144" width="184" height="56" rx="6" fill="#FFFFFF" stroke="#DDD6FE"/>
+        <text x="630" y="162" text-anchor="middle" fill="#0F172A" font-size="9.5" font-weight="700">Isolated PostgreSQL DB #N</text>
+        <text x="630" y="177" text-anchor="middle" fill="#475569" font-size="8.5">Zero Data Mixing Across Campuses</text>
+        <text x="630" y="191" text-anchor="middle" fill="#5B21B6" font-size="8.5" font-weight="700">Custom Bank Account &amp; Branding</text>
+    </svg>
+</div>
+
+<h2>2. End-to-End Daily Operations Workflow</h2>
+<div class="diagram-box avoid-break">
+    <div class="diagram-caption">From Admission to Fee Challans, Attendance &amp; Parent Portal in 5 Steps</div>
+    <svg viewBox="0 0 760 112" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, Arial, sans-serif">
+        <!-- Step 1 -->
+        <rect x="6" y="12" width="136" height="86" rx="8" fill="#1E3A8A"/>
+        <text x="74" y="34" text-anchor="middle" fill="#93C5FD" font-size="9" font-weight="800">STEP 1</text>
+        <text x="74" y="51" text-anchor="middle" fill="#FFFFFF" font-size="10.5" font-weight="800">Bulk CSV / Add</text>
+        <text x="74" y="67" text-anchor="middle" fill="#E2E8F0" font-size="8.5">Assign directly to</text>
+        <text x="74" y="80" text-anchor="middle" fill="#FFFFFF" font-size="8.5" font-weight="700">Class &amp; Section (A/B)</text>
+
+        <polygon points="145,55 156,55 156,50 163,57 156,64 156,59 145,59" fill="#2563EB"/>
+
+        <!-- Step 2 -->
+        <rect x="165" y="12" width="136" height="86" rx="8" fill="#047857"/>
+        <text x="233" y="34" text-anchor="middle" fill="#A7F3D0" font-size="9" font-weight="800">STEP 2</text>
+        <text x="233" y="51" text-anchor="middle" fill="#FFFFFF" font-size="10.5" font-weight="800">Auto Parent</text>
+        <text x="233" y="67" text-anchor="middle" fill="#ECFDF5" font-size="8.5">Parent login + link</text>
+        <text x="233" y="80" text-anchor="middle" fill="#FFFFFF" font-size="8.5" font-weight="700">created automatically</text>
+
+        <polygon points="304,55 315,55 315,50 322,57 315,64 315,59 304,59" fill="#2563EB"/>
+
+        <!-- Step 3 -->
+        <rect x="324" y="12" width="136" height="86" rx="8" fill="#B45309"/>
+        <text x="392" y="34" text-anchor="middle" fill="#FDE68A" font-size="9" font-weight="800">STEP 3</text>
+        <text x="392" y="51" text-anchor="middle" fill="#FFFFFF" font-size="10.5" font-weight="800">Attendance &amp; Timetable</text>
+        <text x="392" y="67" text-anchor="middle" fill="#FEF3C7" font-size="8.5">Class sheets + ZKTeco</text>
+        <text x="392" y="80" text-anchor="middle" fill="#FFFFFF" font-size="8.5" font-weight="700">Biometric Sync</text>
+
+        <polygon points="463,55 474,55 474,50 481,57 474,64 474,59 463,59" fill="#2563EB"/>
+
+        <!-- Step 4 -->
+        <rect x="483" y="12" width="136" height="86" rx="8" fill="#7C3AED"/>
+        <text x="551" y="34" text-anchor="middle" fill="#DDD6FE" font-size="9" font-weight="800">STEP 4</text>
+        <text x="551" y="51" text-anchor="middle" fill="#FFFFFF" font-size="10.5" font-weight="800">Bank Challans</text>
+        <text x="551" y="67" text-anchor="middle" fill="#EDE9FE" font-size="8.5">Editable Bank A/C,</text>
+        <text x="551" y="80" text-anchor="middle" fill="#FFFFFF" font-size="8.5" font-weight="700">Challan Type &amp; 3-Copy PDF</text>
+
+        <polygon points="622,55 633,55 633,50 640,57 633,64 633,59 622,59" fill="#2563EB"/>
+
+        <!-- Step 5 -->
+        <rect x="642" y="12" width="112" height="86" rx="8" fill="#0F172A"/>
+        <text x="698" y="34" text-anchor="middle" fill="#93C5FD" font-size="9" font-weight="800">STEP 5</text>
+        <text x="698" y="51" text-anchor="middle" fill="#FFFFFF" font-size="10.5" font-weight="800">All-in-One Hub</text>
+        <text x="698" y="67" text-anchor="middle" fill="#CBD5E1" font-size="8.5">GPA Results, Wards &amp;</text>
+        <text x="698" y="80" text-anchor="middle" fill="#34D399" font-size="8.5" font-weight="700">1-Click WhatsApp</text>
+    </svg>
+</div>
+
+<!-- PAGE 2: MODULES + ROLE MATRIX DIAGRAM -->
+<div class="page-break"></div>
+
+<h2>3. Complete System Feature Modules</h2>
+<div class="module-grid">
+    <div class="module-card avoid-break">
+        <h4>🎓 Bulk CSV Import &amp; Class/Section Assignment</h4>
+        <p>Import hundreds of students from CSV/Excel in one upload, choose a default target Class &amp; Section on the upload form (or set per-row <code>class_code</code> / <code>section</code>), and auto-enroll students into active semesters immediately.</p>
+    </div>
+    <div class="module-card avoid-break">
+        <h4>📊 All-in-One Student Directory &amp; Profile</h4>
+        <p>Filter instantly by Class pill or Section (A, B, C). Each row displays Class/Section badge, Attendance %, Fee balance/paid status, Published Results count, auto-created Parent username, and 1-click WhatsApp parent message.</p>
+    </div>
+    <div class="module-card avoid-break">
+        <h4>👨‍👩‍👧 Automatic Parent Portal Provisioning</h4>
+        <p>Every newly created or imported student automatically generates a linked <code>parent_{roll}</code> guardian account (with one-click reset &amp; WhatsApp share) so parents can track fees, attendance, and exam results live.</p>
+    </div>
+    <div class="module-card avoid-break">
+        <h4>💳 Customizable Bank &amp; 3-Copy Fee Challans</h4>
+        <p>Edit Bank Name, Account Title, Account Number, Branch Code, IBAN, Late Fee, and instructions from Finance Settings. Customize individual challan types (Tuition, Hostel, Clinical, Admission) and print crisp 3-copy PDF vouchers.</p>
+    </div>
+    <div class="module-card avoid-break">
+        <h4>📅 Timetable, Rooms &amp; Substitution</h4>
+        <p>Conflict-free class scheduling with draft/publish workflow, lecture hall &amp; skills lab room capacity checks, and one-click teacher substitution tracking.</p>
+    </div>
+    <div class="module-card avoid-break">
+        <h4>📋 Student &amp; Biometric Faculty Attendance</h4>
+        <p>Course-wise and class-register attendance marking, shortage warning alerts, plus ZKTeco biometric punch log webhook sync for faculty and staff check-in/out.</p>
+    </div>
+    <div class="module-card avoid-break">
+        <h4>📝 Examinations, GPA &amp; Analytics</h4>
+        <p>Weighted sessional/midterm/final components, PNC/university GPA rules, teacher marks entry, publication lock, top-performer analytics, and printable result transcripts.</p>
+    </div>
+    <div class="module-card avoid-break">
+        <h4>🏥 Clinical Rotations &amp; Hospital Ward Logs</h4>
+        <p>Assign nursing batches to teaching hospital wards (ICU, Surgical, Medical, Pediatrics), track clinical preceptor supervision, and verify student procedure logbooks.</p>
+    </div>
+    <div class="module-card avoid-break">
+        <h4>💼 HR, Leave Requests &amp; Monthly Payroll</h4>
+        <p>Maintain staff qualifications, employee IDs, online leave approvals, and one-click monthly payroll calculation with printable PDF salary slips.</p>
+    </div>
+    <div class="module-card avoid-break">
+        <h4>📚 Library Catalog &amp; Book Circulation</h4>
+        <p>Manage textbook ISBN catalog, barcode copies, issue/return tracking, and overdue fine summaries per student or faculty member.</p>
+    </div>
+</div>
+
+<h2>4. Role-Based Portal Architecture Diagram</h2>
+<div class="diagram-box avoid-break">
+    <div class="diagram-caption">13 Dedicated Dashboards &amp; Permissions Inside Every Nursing College</div>
+    <svg viewBox="0 0 760 155" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, Arial, sans-serif">
+        <!-- Governance -->
+        <rect x="10" y="10" width="236" height="135" rx="9" fill="#0F172A"/>
+        <text x="128" y="32" text-anchor="middle" fill="#60A5FA" font-size="11" font-weight="800">COLLEGE LEADERSHIP</text>
+        <line x1="26" y1="40" x2="230" y2="40" stroke="#334155"/>
+        <text x="26" y="59" fill="#FFFFFF" font-size="9.5" font-weight="700">• College Admin (Full System)</text>
+        <text x="26" y="77" fill="#E2E8F0" font-size="9.5">• Principal (Executive KPIs)</text>
+        <text x="26" y="95" fill="#E2E8F0" font-size="9.5">• HOD Nursing (Dept Supervision)</text>
+        <text x="26" y="113" fill="#E2E8F0" font-size="9.5">• Exam Controller (Marks &amp; GPA)</text>
+        <text x="26" y="131" fill="#94A3B8" font-size="9.5">• PNC Inspector (Audit Read-Only)</text>
+
+        <!-- Operations -->
+        <rect x="262" y="10" width="236" height="135" rx="9" fill="#1E3A8A"/>
+        <text x="380" y="32" text-anchor="middle" fill="#FDE68A" font-size="11" font-weight="800">DEPARTMENT OPERATIONS</text>
+        <line x1="278" y1="40" x2="482" y2="40" stroke="#3B82F6"/>
+        <text x="278" y="59" fill="#FFFFFF" font-size="9.5" font-weight="700">• Accountant (Challans &amp; Bank A/C)</text>
+        <text x="278" y="77" fill="#E2E8F0" font-size="9.5">• HR Manager (Staff &amp; Payroll)</text>
+        <text x="278" y="95" fill="#E2E8F0" font-size="9.5">• Clinical Instructor (Ward Logs)</text>
+        <text x="278" y="113" fill="#E2E8F0" font-size="9.5">• Hospital Coordinator (Sites)</text>
+        <text x="278" y="131" fill="#E2E8F0" font-size="9.5">• Chief Librarian (Books &amp; Loans)</text>
+
+        <!-- Teaching & Learning -->
+        <rect x="514" y="10" width="236" height="135" rx="9" fill="#065F46"/>
+        <text x="632" y="32" text-anchor="middle" fill="#A7F3D0" font-size="11" font-weight="800">FACULTY, STUDENT &amp; PARENT</text>
+        <line x1="530" y1="40" x2="734" y2="40" stroke="#10B981"/>
+        <text x="530" y="61" fill="#FFFFFF" font-size="9.5" font-weight="700">• Faculty / Teacher</text>
+        <text x="540" y="76" fill="#D1FAE5" font-size="8.5">Attendance, Marks Entry, Leaves</text>
+        <text x="530" y="96" fill="#FFFFFF" font-size="9.5" font-weight="700">• Student Portal</text>
+        <text x="540" y="111" fill="#D1FAE5" font-size="8.5">Profile, Challans, Results, ID Card</text>
+        <text x="530" y="131" fill="#FFFFFF" font-size="9.5" font-weight="700">• Auto Parent Portal (Guardian View)</text>
+    </svg>
+</div>
+
+<!-- PAGE 3: VERIFIED PASSWORDS & QUICK START -->
+<div class="page-break"></div>
+
+<h2>5. All Verified Portal URLs, Logins &amp; Passwords</h2>
+
+<h3>A. Platform Super Admin &amp; Provisioned Colleges</h3>
+<table>
+    <thead>
+        <tr>
+            <th>Portal / Institution</th>
+            <th>Login URL</th>
+            <th>Username / Email</th>
+            <th>Password</th>
+            <th>Notes</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td><strong>Platform Super Admin</strong></td>
+            <td><code>http://localhost:8000/platform/login</code></td>
+            <td><code>sherazalijan5@gmail.com</code></td>
+            <td><em>Configured at setup (MFA supported)</em></td>
+            <td>Creates new colleges, domains &amp; resets college admin passwords</td>
+        </tr>
+        <tr>
+            <td><strong>Testing Phase College</strong></td>
+            <td><code>http://testing-phase.localhost:8000/login</code></td>
+            <td><code>admin</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>College Admin portal (customizable/resettable anytime in Platform UI)</td>
+        </tr>
+        <tr>
+            <td><strong>Demo Nursing College</strong></td>
+            <td><code>http://demo.localhost:8000/login</code></td>
+            <td><code>admin_demo</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Full demo dataset (950 students, Classes/Sections A &amp; B, fee challans)</td>
+        </tr>
+    </tbody>
+</table>
+
+<h3>B. Demo Nursing College — All Portal Accounts (<code>http://demo.localhost:8000/login</code>)</h3>
+<table>
+    <thead>
+        <tr>
+            <th>Role / Portal</th>
+            <th>Username</th>
+            <th>Password</th>
+            <th>Account Name</th>
+            <th>Primary Responsibilities</th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr>
+            <td><strong>College Admin</strong></td>
+            <td><code>admin_demo</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>College Admin Demo</td>
+            <td>Admissions, CSV Bulk Import, Classes &amp; Sections, Full Control</td>
+        </tr>
+        <tr>
+            <td><strong>Principal</strong></td>
+            <td><code>principal_demo</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Prof. Dr. Tariq Shah</td>
+            <td>Institution analytics, academic reports &amp; oversight</td>
+        </tr>
+        <tr>
+            <td><strong>HOD Nursing</strong></td>
+            <td><code>hod_demo</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Dr. Rehana Yasmin</td>
+            <td>Department classes, attendance analytics &amp; faculty supervision</td>
+        </tr>
+        <tr>
+            <td><strong>Exam Controller</strong></td>
+            <td><code>exam_demo</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Dr. Shazia Parveen</td>
+            <td>Assessments, GPA grading rules, mark sheets &amp; result publishing</td>
+        </tr>
+        <tr>
+            <td><strong>Accountant</strong></td>
+            <td><code>accountant_demo</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Muhammad Rizwan</td>
+            <td>Bank Account Settings, Challan Types, Bulk Fee Billing, Payments</td>
+        </tr>
+        <tr>
+            <td><strong>HR Manager</strong></td>
+            <td><code>hr_demo</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Khadija Bibi</td>
+            <td>Faculty profiles, biometric attendance, leave &amp; monthly payroll</td>
+        </tr>
+        <tr>
+            <td><strong>Chief Librarian</strong></td>
+            <td><code>librarian_demo</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Farhan Ali</td>
+            <td>Book catalog, issue/return tracking &amp; library fines</td>
+        </tr>
+        <tr>
+            <td><strong>Clinical Lead</strong></td>
+            <td><code>clinical_demo</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Sister Rubina Kausar</td>
+            <td>Hospital ward schedules &amp; clinical competency verification</td>
+        </tr>
+        <tr>
+            <td><strong>Hospital Coordinator</strong></td>
+            <td><code>coordinator_demo</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Dr. Naveed Alam</td>
+            <td>Teaching hospital site allocation &amp; clinical liaising</td>
+        </tr>
+        <tr>
+            <td><strong>PNC Inspector</strong></td>
+            <td><code>inspector_demo</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Provincial PNC Inspector</td>
+            <td>Compliance audits &amp; inspection read-only reporting</td>
+        </tr>
+        <tr>
+            <td><strong>Faculty / Teacher</strong></td>
+            <td><code>faculty_1</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Dr. Maryam Malik</td>
+            <td>Lecture attendance marking, sessional marks entry, leave requests</td>
+        </tr>
+        <tr>
+            <td><strong>Single Student</strong></td>
+            <td><code>bsn-2025-0001</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Ayesha Khattak</td>
+            <td>All-in-One student profile, 3-copy bank challan PDF, results &amp; ID card</td>
+        </tr>
+        <tr>
+            <td><strong>Single Auto-Parent</strong></td>
+            <td><code>parent_1</code></td>
+            <td><code class="pwd">Password123!</code></td>
+            <td>Mohammad Khattak</td>
+            <td>Linked automatically to Ayesha Khattak (<code>bsn-2025-0001</code>) results &amp; fees</td>
+        </tr>
+    </tbody>
+</table>
+
+<div class="callout avoid-break">
+    <strong>Quick Guide: How to Start the Demo Server in 30 Seconds</strong><br>
+    1. Start PostgreSQL database container: <code>docker compose up -d</code><br>
+    2. Start the application server: <code>php artisan serve --host=0.0.0.0 --port=8000</code><br>
+    3. Open in Chrome/Safari: <code>http://demo.localhost:8000/login</code> (or <code>http://localhost:8000/platform/login</code> for Platform Admin).
+</div>
+
+<div class="footer-note">
+    <span><strong>NEXUS Nursing College ERP</strong> · Official Product &amp; Access Documentation</span>
+    <span>Contact: <strong>Sheraz Ali Jan</strong> · WhatsApp / Call: <strong>0342599886</strong></span>
+</div>
+
+</body>
+</html>

@@ -18,6 +18,7 @@ use App\Models\Program;
 use App\Models\Role;
 use App\Models\Student;
 use App\Models\StudentFeeAssignment;
+use App\Models\SuperAdmin;
 use App\Models\TenantDatabase;
 use App\Models\TenantUser;
 use App\Services\Tenancy\TenantConnectionManager;
@@ -336,6 +337,52 @@ class BulkClassAndChallanCustomizationTest extends TestCase
         $challanResponse->assertSee('Hostel wing B deposit counter only.');
         $challanResponse->assertSee('+750 Late Fee');
         $challanResponse->assertSee('PKR 45,750.00');
+    }
+
+    public function test_platform_super_admin_can_issue_and_view_college_admin_credentials(): void
+    {
+        $college = $this->createCollege('Testing Phase College', 'testing-phase', 'testing-phase.test', $this->tenantDbPath);
+
+        $superAdmin = SuperAdmin::create([
+            'public_id' => (string) Str::uuid(),
+            'name' => 'Platform Admin',
+            'email' => 'platform_test@nexus.local',
+            'password' => Hash::make('SuperSecret123!'),
+            'mfa_enabled' => true,
+        ]);
+
+        $session = [
+            'platform_mfa_admin_id' => $superAdmin->id,
+            'platform_mfa_verified_at' => now()->toIso8601String(),
+        ];
+
+        // Initially no College Admin exists in fresh tenant DB
+        $showBefore = $this->withSession($session)
+            ->actingAs($superAdmin, 'platform')
+            ->get("http://localhost/platform/colleges/{$college->id}");
+
+        $showBefore->assertOk();
+        $showBefore->assertSee('No College Admin account exists yet.');
+
+        // Issue College Admin credentials directly from Platform UI
+        $issueResponse = $this->withSession($session)
+            ->actingAs($superAdmin, 'platform')
+            ->followingRedirects()
+            ->post("http://localhost/platform/colleges/{$college->id}/admin-credentials", [
+                'username' => 'admin',
+                'password' => 'Testing@2026',
+            ]);
+
+        $issueResponse->assertOk();
+        $issueResponse->assertSee('College Admin Login &amp; Password Ready', false);
+        $issueResponse->assertSee('Testing@2026');
+        $issueResponse->assertSee('Existing Admin Usernames');
+
+        $this->connectTenant($this->tenantDbPath);
+        $createdAdmin = TenantUser::where('username', 'admin')->first();
+        $this->assertNotNull($createdAdmin);
+        $this->assertTrue(Hash::check('Testing@2026', $createdAdmin->password));
+        $this->assertTrue($createdAdmin->hasRole('college_admin'));
     }
 
     private function createAcademicClasses(int $creatorId): array
