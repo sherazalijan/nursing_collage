@@ -863,8 +863,9 @@ class BulkClassAndChallanCustomizationTest extends TestCase
             ->get('http://demo.test/admin/academics');
 
         $page->assertOk();
-        $page->assertSee('Create Subject & Add to 1 or Multiple Semesters');
-        $page->assertSee('Quick Assign Teacher');
+        $page->assertSee('Add Subject & Pick Semester(s)');
+        $page->assertSee('Subjects — Assign Teacher');
+        $page->assertDontSee('Credit Hours');
         $page->assertDontSee('Map Subject to Program Semester');
         $page->assertDontSee('Create Course Offering');
 

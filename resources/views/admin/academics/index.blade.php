@@ -252,36 +252,25 @@
         </section>
     </div>
 
-    <!-- TAB 2: SIMPLE & FAST SUBJECTS, MULTI-SEMESTERS & INLINE TEACHER ASSIGNMENT -->
+    <!-- TAB 2: ULTRA-SIMPLE SUBJECTS & ASSIGN TEACHER -->
     <div class="tab-pane" id="tab-subjects">
         <section class="card" style="margin-bottom:18px;border-left:4px solid #16a34a;">
-            <h2 style="margin:0 0 6px;">Create Subject &amp; Add to 1 or Multiple Semesters</h2>
-            <p style="margin:0 0 14px;color:var(--muted);font-size:12.5px;">
-                Type a subject name, check the semester(s) where it is taught, and optionally pick the teacher — done in one step!
-            </p>
+            <h2 style="margin:0 0 12px;">Add Subject &amp; Pick Semester(s)</h2>
 
             @if($terms->isEmpty())
                 <div class="notice err">
-                    No semesters exist yet. First click <strong>⚡ 1. Classes &amp; Semesters</strong> and run Express Setup.
+                    No semesters exist yet. First open <strong>⚡ 1. Classes &amp; Semesters</strong> and click Create.
                 </div>
             @else
                 <form method="POST" action="{{ route('tenant.admin.academics.quick-subject') }}">
                     @csrf
-                    <div class="grid3">
+                    <div class="grid2" style="align-items:end;">
                         <div class="fg">
                             <label>Subject Name *</label>
-                            <input name="name" placeholder="e.g. Anatomy &amp; Physiology" required>
+                            <input name="name" placeholder="e.g. Anatomy" required>
                         </div>
                         <div class="fg">
-                            <label>Subject Code (Optional — Auto if blank)</label>
-                            <input name="code" placeholder="e.g. ANAT-101">
-                        </div>
-                        <div class="fg">
-                            <label>Credit Hours</label>
-                            <input type="number" step="0.5" name="credit_hours" value="3" min="0" max="30">
-                        </div>
-                        <div class="fg">
-                            <label>Assign Teacher (Optional)</label>
+                            <label>Teacher (Optional)</label>
                             <select name="teacher_user_id">
                                 <option value="">-- Assign later --</option>
                                 @foreach($teachers as $teacher)
@@ -293,50 +282,43 @@
 
                     <div class="fg" style="margin-top:12px;">
                         <label>
-                            Select Semester(s) for This Subject *
+                            Semester(s) *
                             <a href="javascript:void(0)" onclick="toggleAllTerms(this)" style="margin-left:8px;font-weight:700;text-transform:none;">(Select all)</a>
                         </label>
                         <div class="sem-checks">
                             @foreach($terms as $term)
                                 <label class="sem-check">
                                     <input type="checkbox" name="academic_term_ids[]" value="{{ $term->id }}" class="quick-term-cb" @checked($loop->first)>
-                                    <span>{{ $term->program->code ?? $term->program->name }} · {{ $term->session->name ?? '' }} · <strong>Sem {{ $term->semester_number }}</strong></span>
+                                    <span>{{ $term->program->code ?? $term->program->name }} · <strong>Sem {{ $term->semester_number }}</strong></span>
                                 </label>
                             @endforeach
                         </div>
                     </div>
 
                     <div style="margin-top:14px;">
-                        <button type="submit" class="btn green" style="font-size:13.5px;padding:10px 18px;">+ Save Subject &amp; Add to Checked Semesters</button>
+                        <button type="submit" class="btn green">+ Add Subject</button>
                     </div>
                 </form>
             @endif
         </section>
 
-        <!-- FAST ASSIGN TEACHER TABLE -->
-        <section class="card" style="margin-bottom:18px;">
-            <h2 style="margin:0 0 6px;">Subjects by Semester — Quick Assign Teacher</h2>
-            <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px;">Pick a teacher right on any row and click <strong>Assign</strong>.</p>
+        <section class="card">
+            <h2 style="margin:0 0 12px;">Subjects — Assign Teacher</h2>
             <div class="table-wrap">
                 <table>
                     <thead>
                         <tr>
                             <th>Subject</th>
                             <th>Semester</th>
-                            <th>Assigned Teacher</th>
-                            <th>Quick Assign Teacher</th>
+                            <th>Teacher</th>
+                            <th>Assign</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse($offerings as $item)
                             <tr>
-                                <td>
-                                    <strong>{{ $item->subject->name }}</strong>
-                                    <div style="font-size:11.5px;color:var(--muted);"><code>{{ $item->subject->code }}</code> · {{ $item->subject->credit_hours }} cr</div>
-                                </td>
-                                <td>
-                                    <span class="tag">{{ $item->term->program->code ?? $item->term->program->name }} · Sem {{ $item->term->semester_number }}</span>
-                                </td>
+                                <td><strong>{{ $item->subject->name }}</strong></td>
+                                <td><span class="tag">{{ $item->term->program->code ?? $item->term->program->name }} · Sem {{ $item->term->semester_number }}</span></td>
                                 <td>
                                     @forelse($item->teachers as $teacher)
                                         <span class="tag green">
@@ -344,18 +326,18 @@
                                             <form method="POST" action="{{ route('tenant.admin.academics.offerings.remove-teacher', [$item->id, $teacher->id]) }}" style="display:inline;margin:0;">
                                                 @csrf
                                                 @method('DELETE')
-                                                <button type="submit" title="Remove teacher" style="background:none;border:none;color:#b91c1c;font-weight:800;cursor:pointer;padding:0 2px;line-height:1;">×</button>
+                                                <button type="submit" title="Remove" style="background:none;border:none;color:#b91c1c;font-weight:800;cursor:pointer;padding:0 2px;line-height:1;">×</button>
                                             </form>
                                         </span>
                                     @empty
-                                        <span style="color:var(--muted);font-size:12px;">Not assigned yet</span>
+                                        <span style="color:var(--muted);font-size:12px;">Unassigned</span>
                                     @endforelse
                                 </td>
                                 <td>
                                     <form method="POST" action="{{ route('tenant.admin.academics.offerings.quick-teacher', $item->id) }}" class="inline-assign">
                                         @csrf
                                         <select name="teacher_user_id" required>
-                                            <option value="">-- Select Teacher --</option>
+                                            <option value="">-- Teacher --</option>
                                             @foreach($teachers as $teacher)
                                                 <option value="{{ $teacher->id }}">{{ $teacher->name }}</option>
                                             @endforeach
@@ -365,60 +347,12 @@
                                 </td>
                             </tr>
                         @empty
-                            <tr><td colspan="4" style="color:var(--muted);">No subjects assigned to semesters yet. Create one using the form above!</td></tr>
+                            <tr><td colspan="4" style="color:var(--muted);">No subjects yet. Add one above.</td></tr>
                         @endforelse
                     </tbody>
                 </table>
             </div>
         </section>
-
-        <!-- ADD EXISTING SUBJECT TO MORE SEMESTERS -->
-        @if($subjects->isNotEmpty() && $terms->isNotEmpty())
-        <section class="card">
-            <h2 style="margin:0 0 6px;">Add Existing Subject to Additional Semesters</h2>
-            <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px;">Already created a subject? Check extra semesters below to teach the same subject in multiple semesters.</p>
-            <div class="table-wrap">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Subject</th>
-                            <th>Already In</th>
-                            <th>Add to Other Semester(s)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach($subjects as $subj)
-                            <tr>
-                                <td>
-                                    <strong>{{ $subj->name }}</strong>
-                                    <div style="font-size:11.5px;color:var(--muted);"><code>{{ $subj->code }}</code></div>
-                                </td>
-                                <td>
-                                    @forelse($subj->offerings as $off)
-                                        <span class="tag">{{ $off->term?->program?->code ?? 'PRG' }} · Sem {{ $off->term?->semester_number }}</span>
-                                    @empty
-                                        <span style="color:var(--muted);font-size:12px;">None yet</span>
-                                    @endforelse
-                                </td>
-                                <td>
-                                    <form method="POST" action="{{ route('tenant.admin.academics.subjects.add-semesters', $subj->id) }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                                        @csrf
-                                        @foreach($terms as $term)
-                                            <label class="sem-check" style="padding:4px 8px;font-size:11.5px;">
-                                                <input type="checkbox" name="academic_term_ids[]" value="{{ $term->id }}">
-                                                <span>{{ $term->program->code ?? '' }} S{{ $term->semester_number }}</span>
-                                            </label>
-                                        @endforeach
-                                        <button type="submit" class="btn gray sm">+ Add</button>
-                                    </form>
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </section>
-        @endif
     </div>
 
     <!-- TAB 3: CLASSES & STUDENTS -->
