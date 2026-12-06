@@ -740,6 +740,103 @@ class BulkClassAndChallanCustomizationTest extends TestCase
         $fineChallan->assertSee('PKR 750.00');
     }
 
+    public function test_easy_bulk_import_supports_quick_paste_auto_roll_numbers_and_human_headers(): void
+    {
+        $college = $this->createCollege('Demo College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('College Admin', 'admin_demo', 'college_admin');
+        [$classA] = $this->createAcademicClasses($admin->id);
+
+        // 1. Import page & simple 4-column template download work cleanly
+        $page = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/users/import');
+
+        $page->assertOk();
+        $page->assertSee('Easy Bulk Student');
+        $page->assertSee('Copy & Paste from Excel');
+
+        $simpleTemplate = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/users/import/template?mode=simple');
+
+        $simpleTemplate->assertOk();
+        $csvContent = $simpleTemplate->streamedContent();
+        $this->assertStringContainsString('Name,"Roll Number","Father Name","Father Phone"', $csvContent);
+
+        // 2. Quick Paste mode (no file, no role column, 1 student with roll no + 1 with just Name!)
+        $pasted = implode("\n", [
+            'Amina Khan, BSN-2026-901, Mohammad Khan, 03001122334',
+            'Zara Bibi',
+        ]);
+
+        $pastePreview = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/users/import/preview', [
+                'default_role' => 'student',
+                'default_academic_class_id' => $classA->id,
+                'pasted_rows' => $pasted,
+            ]);
+
+        $pastePreview->assertOk();
+        $pastePreview->assertSee('Amina Khan');
+        $pastePreview->assertSee('BSN-2026-901');
+        $pastePreview->assertSee('Zara Bibi');
+        $pastePreview->assertSee('Auto');
+
+        $pasteConfirm = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/users/import/confirm');
+
+        $pasteConfirm->assertOk();
+        $pasteConfirm->assertSee('2 accounts created');
+
+        $zara = Student::whereHas('user', fn ($q) => $q->where('name', 'Zara Bibi'))->firstOrFail();
+        $this->assertTrue(
+            StudentIdentifier::where('student_id', $zara->id)->where('value', 'like', 'STD-%')->exists()
+        );
+        $this->assertTrue(
+            AcademicClassMembership::where('academic_class_id', $classA->id)
+                ->where('student_id', $zara->id)
+                ->where('status', 'active')
+                ->exists()
+        );
+
+        // 3. Messy Excel CSV with extra column ("Sr. No."), plain English headers, semicolon delimiter, DOB DD/MM/YYYY, and trailing empty line
+        $messyCsv = implode("\n", [
+            'Sr. No.;Student Name;Roll No;Father Name;Mobile;DOB',
+            '1;Maryam Noor;BSN-2026-902;Tariq Noor;03015566778;14/05/2006',
+            ';;;;;',
+        ]);
+
+        $messyFile = UploadedFile::fake()->createWithContent('college_list.csv', $messyCsv);
+
+        $messyPreview = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/users/import/preview', [
+                'default_role' => 'student',
+                'default_academic_class_id' => $classA->id,
+                'file' => $messyFile,
+            ]);
+
+        $messyPreview->assertOk();
+        $messyPreview->assertSee('Maryam Noor');
+        $messyPreview->assertSee('BSN-2026-902');
+        $messyPreview->assertSee('1 valid rows ready');
+
+        $messyConfirm = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/users/import/confirm');
+
+        $messyConfirm->assertOk();
+        $messyConfirm->assertSee('1 accounts created');
+
+        $maryam = Student::whereHas('user', fn ($q) => $q->where('name', 'Maryam Noor'))->firstOrFail();
+        $this->assertSame('2006-05-14', $maryam->date_of_birth?->toDateString());
+        $this->assertSame('Tariq Noor', $maryam->father_name);
+    }
+
     private function createAcademicClasses(int $creatorId): array
     {
         $department = Department::create([

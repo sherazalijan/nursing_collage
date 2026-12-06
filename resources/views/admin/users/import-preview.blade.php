@@ -21,15 +21,26 @@
     <h2 style="font-size:16px;font-weight:750;margin:0 0 12px;">Valid Accounts</h2>
     <div class="table-wrap">
         <table>
-            <thead><tr><th>CSV Row</th><th>Name</th><th>Username</th><th>Role</th><th>Identifier</th><th>Target Class &amp; Section</th></tr></thead>
+            <thead><tr><th>Row</th><th>Name</th><th>Roll No / ID</th><th>Father &amp; Phone</th><th>Username</th><th>Role</th><th>Target Class &amp; Section</th></tr></thead>
             <tbody>
             @foreach($valid as $row)
                 <tr>
                     <td>{{ $row['line'] }}</td>
                     <td><strong>{{ $row['data']['name'] }}</strong></td>
+                    <td>
+                        {{ $row['data']['identifier'] ?: '—' }}
+                        @if(!empty($row['data']['identifier_auto_generated']))
+                            <span style="background:#fef3c7;color:#92400e;font-size:11px;padding:1px 6px;border-radius:8px;font-weight:700;">Auto</span>
+                        @endif
+                    </td>
+                    <td style="font-size:12.5px;color:#475569;">
+                        {{ $row['data']['father_name'] ?: '—' }}
+                        @if(!empty($row['data']['father_phone']))
+                            <br>{{ $row['data']['father_phone'] }}
+                        @endif
+                    </td>
                     <td><code>{{ $row['data']['username'] }}</code></td>
                     <td>{{ ucfirst($row['data']['role']) }}</td>
-                    <td>{{ $row['data']['identifier'] ?: '—' }}</td>
                     <td>{{ $row['data']['resolved_class_label'] ?? '—' }}</td>
                 </tr>
             @endforeach
