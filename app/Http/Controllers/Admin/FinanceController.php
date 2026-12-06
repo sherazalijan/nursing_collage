@@ -39,10 +39,11 @@ class FinanceController extends Controller
 
         if ($request->filled('search')) {
             $term = trim($request->input('search'));
-            $query->where(function ($outer) use ($term) {
-                $outer->where('invoice_number', 'ilike', "%{$term}%")
-                    ->orWhereHas('student.user', fn ($q) => $q->where('name', 'ilike', "%{$term}%")
-                        ->orWhere('username', 'ilike', "%{$term}%")
+            $like = DB::connection('tenant')->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($outer) use ($term, $like) {
+                $outer->where('invoice_number', $like, "%{$term}%")
+                    ->orWhereHas('student.user', fn ($q) => $q->where('name', $like, "%{$term}%")
+                        ->orWhere('username', $like, "%{$term}%")
                     );
             });
         }
@@ -191,8 +192,9 @@ class FinanceController extends Controller
 
         if ($request->filled('search')) {
             $term = trim($request->search);
-            $query->whereHas('student.user', fn ($q) => $q->where('name', 'ilike', "%{$term}%")
-                ->orWhere('username', 'ilike', "%{$term}%")
+            $like = DB::connection('tenant')->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->whereHas('student.user', fn ($q) => $q->where('name', $like, "%{$term}%")
+                ->orWhere('username', $like, "%{$term}%")
             );
         }
 

@@ -6,6 +6,7 @@ use App\Models\AcademicClass;
 use App\Models\AcademicClassMembership;
 use App\Models\AcademicSession;
 use App\Models\AcademicTerm;
+use App\Models\BiometricPunchLog;
 use App\Models\Cohort;
 use App\Models\College;
 use App\Models\CollegeDomain;
@@ -16,6 +17,7 @@ use App\Models\FeeStructure;
 use App\Models\FinanceChallanSetting;
 use App\Models\Program;
 use App\Models\Role;
+use App\Models\StaffProfile;
 use App\Models\Student;
 use App\Models\StudentFeeAssignment;
 use App\Models\SuperAdmin;
@@ -529,6 +531,78 @@ class BulkClassAndChallanCustomizationTest extends TestCase
         $guideRes->assertSee('Section 2 — HR &amp; Payroll Department Step-by-Step Guide', false);
         $guideRes->assertSee('Section 3 — Every Faculty Member &amp; Teacher Step-by-Step Guide', false);
         $guideRes->assertSee('12345678');
+    }
+
+    public function test_security_hardening_biometric_auth_admin_self_guard_and_guide_links(): void
+    {
+        $college = $this->createCollege('Demo Nursing College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('College Admin', 'admin_demo', 'college_admin');
+        $teacher = $this->createTenantUser('Teacher With Profile', 'teacher@demo.test', 'teacher');
+        $studentUser = $this->createTenantUser('Student User', 'student@demo.test', 'student');
+
+        StaffProfile::create([
+            'user_id' => $teacher->id,
+            'employee_number' => 'FAC-SEC-01',
+            'employment_type' => 'full_time',
+            'status' => 'active',
+        ]);
+
+        // 1. Biometric push endpoint rejects missing/invalid API keys with 401 and inserts 0 logs
+        $this->postJson('http://demo.test/api/biometric/push', [
+            'biometric_id' => '101',
+        ])->assertStatus(401);
+
+        $this->postJson('http://demo.test/api/biometric/push', [
+            'api_key' => 'forged-invalid-key',
+            'biometric_id' => '101',
+        ])->assertStatus(401);
+
+        $this->assertSame(0, BiometricPunchLog::count());
+
+        // 2. Staff with profile and Student can open /guide without RouteNotFoundException
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->get('http://demo.test/guide')
+            ->assertOk()
+            ->assertSee(route('tenant.staff.leave.index'));
+
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($studentUser, 'tenant')
+            ->get('http://demo.test/guide')
+            ->assertOk()
+            ->assertSee(route('tenant.student.finance'));
+
+        // 3. Admin cannot self-suspend or strip own college_admin role
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post("http://demo.test/admin/users/{$admin->id}/update", [
+                'name' => 'College Admin',
+                'email' => $admin->email,
+                'role' => 'teacher',
+                'status' => 'active',
+            ])->assertSessionHasErrors('user_update');
+
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post("http://demo.test/admin/users/{$admin->id}/update", [
+                'name' => 'College Admin',
+                'email' => $admin->email,
+                'role' => 'college_admin',
+                'status' => 'suspended',
+            ])->assertSessionHasErrors('user_update');
+
+        $admin->refresh();
+        $this->assertSame('active', $admin->status);
+        $this->assertTrue($admin->hasRole('college_admin'));
+
+        // 4. User required to change password can still sign out cleanly
+        $teacher->update(['must_change_password' => true]);
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->post('http://demo.test/logout')
+            ->assertRedirect(route('tenant.login'));
     }
 
     private function createAcademicClasses(int $creatorId): array

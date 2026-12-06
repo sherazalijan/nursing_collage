@@ -46,11 +46,12 @@ class PlatformController extends Controller
 
         if ($request->filled('search')) {
             $search = trim($request->input('search'));
+            $like = DB::connection('central')->getDriverName() === 'pgsql' ? 'ilike' : 'like';
 
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'ilike', "%{$search}%")
-                    ->orWhere('slug', 'ilike', "%{$search}%")
-                    ->orWhere('email', 'ilike', "%{$search}%");
+            $query->where(function ($q) use ($search, $like) {
+                $q->where('name', $like, "%{$search}%")
+                    ->orWhere('slug', $like, "%{$search}%")
+                    ->orWhere('email', $like, "%{$search}%");
             });
         }
 

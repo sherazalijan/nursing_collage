@@ -28,6 +28,8 @@ class PlatformAuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
+        $credentials['email'] = mb_strtolower(trim($credentials['email']));
+
         if (!Auth::guard('platform')->attempt(
             $credentials,
             $request->boolean('remember')

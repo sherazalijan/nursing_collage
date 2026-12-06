@@ -600,6 +600,21 @@ class CollegeUserController extends Controller
             'sync_username_to_email' => ['nullable', 'boolean'],
         ]);
 
+        $currentUserId = Auth::guard('tenant')->id();
+        if ((int) $user->id === (int) $currentUserId) {
+            if ($data['status'] !== 'active') {
+                return back()->withErrors([
+                    'user_update' => 'You cannot suspend or deactivate your own administrator account.',
+                ]);
+            }
+
+            if ($data['role'] !== 'college_admin') {
+                return back()->withErrors([
+                    'user_update' => 'You cannot remove your own College Administrator role.',
+                ]);
+            }
+        }
+
         $email = $data['email'] ? mb_strtolower(trim($data['email'])) : $user->email;
         $syncUsername = $request->boolean('sync_username_to_email', true);
         $username = ($syncUsername && $email) ? $email : $user->username;

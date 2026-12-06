@@ -25,13 +25,15 @@ class LibraryController extends Controller
             'copies as issued_copies_count' => fn ($q) => $q->where('status', 'issued'),
         ])->orderBy('title');
 
+        $like = DB::connection('tenant')->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+
         if ($request->filled('search')) {
             $term = trim($request->input('search'));
             $bookQuery->where(fn ($q) =>
-                $q->where('title', 'ilike', "%{$term}%")
-                  ->orWhere('author', 'ilike', "%{$term}%")
-                  ->orWhere('isbn', 'ilike', "%{$term}%")
-                  ->orWhere('category', 'ilike', "%{$term}%")
+                $q->where('title', $like, "%{$term}%")
+                  ->orWhere('author', $like, "%{$term}%")
+                  ->orWhere('isbn', $like, "%{$term}%")
+                  ->orWhere('category', $like, "%{$term}%")
             );
         }
 
@@ -50,8 +52,8 @@ class LibraryController extends Controller
         if ($request->filled('student_search')) {
             $term = trim($request->input('student_search'));
             $loansQuery->whereHas('student.user', fn ($q) =>
-                $q->where('name', 'ilike', "%{$term}%")
-                  ->orWhere('username', 'ilike', "%{$term}%")
+                $q->where('name', $like, "%{$term}%")
+                  ->orWhere('username', $like, "%{$term}%")
             );
         }
 

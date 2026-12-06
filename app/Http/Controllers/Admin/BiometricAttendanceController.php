@@ -93,19 +93,30 @@ class BiometricAttendanceController extends Controller
      */
     public function pushPunches(Request $request): JsonResponse
     {
-        $apiKey = $request->header('X-Device-Key') ?? $request->input('api_key');
+        $apiKey = trim((string) ($request->header('X-Device-Key') ?? $request->input('api_key', '')));
 
-        $device = null;
-        if ($apiKey) {
-            $device = BiometricDevice::where('api_key', $apiKey)->first();
-            if ($device) {
-                $device->update([
-                    'status' => 'online',
-                    'last_heartbeat_at' => now(),
-                    'ip_address' => $request->ip() ?? $device->ip_address,
-                ]);
-            }
+        if ($apiKey === '') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Missing biometric device API key.',
+            ], 401);
         }
+
+        $device = BiometricDevice::where('api_key', $apiKey)
+            ->where('status', 'online')
+            ->first();
+
+        if (! $device) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Invalid or inactive biometric device API key.',
+            ], 401);
+        }
+
+        $device->update([
+            'last_heartbeat_at' => now(),
+            'ip_address' => $request->ip() ?? $device->ip_address,
+        ]);
 
         $punches = $request->input('punches');
 
@@ -119,6 +130,13 @@ class BiometricAttendanceController extends Controller
                     'verification_mode' => $request->input('verification_mode', 'fingerprint'),
                 ]
             ];
+        }
+
+        if (count($punches) > 200) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Maximum 200 punches permitted per batch request.',
+            ], 422);
         }
 
         $processed = 0;

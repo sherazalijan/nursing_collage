@@ -31,12 +31,13 @@ class AcademicClassController extends Controller
                 's.name as session_name',
                 'h.name as cohort_name'
             )
-            ->when($request->filled('search'), function ($query) use ($request) {
+            ->when($request->filled('search'), function ($query) use ($request, $db) {
                 $search = trim($request->search);
-                $query->where(function ($q) use ($search) {
-                    $q->where('c.name', 'ilike', "%{$search}%")
-                        ->orWhere('c.class_code', 'ilike', "%{$search}%")
-                        ->orWhere('p.name', 'ilike', "%{$search}%");
+                $like = $db->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+                $query->where(function ($q) use ($search, $like) {
+                    $q->where('c.name', $like, "%{$search}%")
+                        ->orWhere('c.class_code', $like, "%{$search}%")
+                        ->orWhere('p.name', $like, "%{$search}%");
                 });
             })
             ->orderBy('p.name')

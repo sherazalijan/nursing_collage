@@ -35,7 +35,8 @@ class EnsureTenantAuthenticated
 
         if (
             $user->must_change_password &&
-            !$request->is('account/change-password')
+            !$request->is('account/change-password') &&
+            !$request->is('logout')
         ) {
             return redirect()->route('tenant.password.change');
         }

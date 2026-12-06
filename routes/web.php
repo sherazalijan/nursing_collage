@@ -73,10 +73,11 @@ Route::middleware(
     ]);
 });
 
-// Biometric device machine push / webhook endpoint (protected by tenant resolution and device API key)
-Route::middleware(
-    ResolveTenant::class
-)->post('/api/biometric/push', [
+// Biometric device machine push / webhook endpoint (protected by tenant resolution, throttling, and device API key)
+Route::middleware([
+    ResolveTenant::class,
+    'throttle:60,1',
+])->post('/api/biometric/push', [
     BiometricAttendanceController::class,
     'pushPunches',
 ])->name('tenant.api.biometric.push');

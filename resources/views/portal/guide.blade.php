@@ -304,7 +304,7 @@
                     </div>
                 </div>
                 @if($hasStaffProfile ?? false)
-                    <a href="{{ route('tenant.hr.leaves.index') }}" class="btn gray sm">Open My Leaves →</a>
+                    <a href="{{ route('tenant.staff.leave.index') }}" class="btn gray sm">Open My Leaves →</a>
                 @endif
             </div>
         </div>
@@ -421,7 +421,7 @@
                     </div>
                 </div>
                 @if($isStudent)
-                    <a href="{{ route('tenant.portal.finance') }}" class="btn sm">My Fee Challans →</a>
+                    <a href="{{ route('tenant.student.finance') }}" class="btn sm">My Fee Challans →</a>
                 @elseif($isParent)
                     <a href="{{ route('tenant.parent.results') }}" class="btn sm">Child Results →</a>
                 @endif

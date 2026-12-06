@@ -34,16 +34,17 @@ class ParentAccessController extends Controller
         ]);
 
         if ($search = trim((string) $request->query('search', ''))) {
-            $query->where(function ($q) use ($search) {
-                $q->whereHas('parent', function ($pq) use ($search) {
-                    $pq->where('name', 'ilike', "%{$search}%")
-                        ->orWhere('username', 'ilike', "%{$search}%")
-                        ->orWhere('phone', 'ilike', "%{$search}%");
-                })->orWhereHas('student.user', function ($sq) use ($search) {
-                    $sq->where('name', 'ilike', "%{$search}%")
-                        ->orWhere('username', 'ilike', "%{$search}%");
-                })->orWhereHas('student.identifiers', function ($iq) use ($search) {
-                    $iq->where('value', 'ilike', "%{$search}%");
+            $like = DB::connection('tenant')->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+            $query->where(function ($q) use ($search, $like) {
+                $q->whereHas('parent', function ($pq) use ($search, $like) {
+                    $pq->where('name', $like, "%{$search}%")
+                        ->orWhere('username', $like, "%{$search}%")
+                        ->orWhere('phone', $like, "%{$search}%");
+                })->orWhereHas('student.user', function ($sq) use ($search, $like) {
+                    $sq->where('name', $like, "%{$search}%")
+                        ->orWhere('username', $like, "%{$search}%");
+                })->orWhereHas('student.identifiers', function ($iq) use ($search, $like) {
+                    $iq->where('value', $like, "%{$search}%");
                 });
             });
         }
