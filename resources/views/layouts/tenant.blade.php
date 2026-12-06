@@ -139,6 +139,8 @@
             @if($isCollegeAdmin || $hasRole('accountant'))
                 <div class="nav-section">Finance</div>
                 <a class="nav-link {{ request()->routeIs('tenant.finance.*') ? 'active' : '' }}" href="{{ route('tenant.finance.index') }}"><span class="nav-icon">💳</span> Finance & fees</a>
+                <a class="nav-link" href="{{ route('tenant.finance.index') }}#fines"><span class="nav-icon">⚖️</span> Student fines</a>
+                <a class="nav-link" href="{{ route('tenant.finance.index') }}#quick-semester-fee"><span class="nav-icon">⚡</span> Quick semester fee</a>
             @endif
 
             @if($isCollegeAdmin || $hasRole('hr'))

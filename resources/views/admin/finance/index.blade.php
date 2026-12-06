@@ -147,9 +147,10 @@
 
 <!-- Quick Anchor Navigation -->
 <div class="finance-nav">
-    <a href="#overview">📊 Summary KPIs</a>
+    <a href="#quick-semester-fee">⚡ Quick Semester / All Fee</a>
+    <a href="#fines">⚖️ Student Fines</a>
     <a href="#invoices">🧾 Challans & Payments</a>
-    <a href="#assign">🎓 Assign Student Fees</a>
+    <a href="#assign">🎓 Assign Fee Structure</a>
     <a href="#challan-settings">🏦 Bank &amp; Challan Settings</a>
     <a href="#structures">📑 Fee Structures</a>
     <a href="#heads">🏷️ Fee Categories</a>
@@ -181,6 +182,164 @@
         <div class="kpi-sub">{{ $financeAnalytics['scholarship'] }} merit scholarships, {{ $financeAnalytics['half_fee'] }} 50% waivers</div>
     </div>
 </div>
+
+<!-- SIMPLE 1-STEP WORKFLOWS: QUICK SEMESTER / ALL FEE + DEDICATED FINES SECTION -->
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:18px; margin-bottom:20px;">
+    <!-- 1. Simple Quick Semester / All-At-Once Fee Assignment -->
+    <section class="card" id="quick-semester-fee" style="margin-bottom:0; border-top:4px solid #2563eb; background:linear-gradient(180deg, #eff6ff 0%, #ffffff 95px);">
+        <h2 style="font-size:16px; font-weight:800; color:#1e3a8a; margin:0 0 4px 0;">⚡ Quick Assign Fee (Whole Semester or All at Once)</h2>
+        <p style="font-size:12px; color:var(--muted); margin:0 0 14px 0;">
+            No complicated templates needed — just choose All Students, a Whole Semester, or a Class, enter the PKR fee amount, and generate challans immediately.
+        </p>
+
+        <form method="POST" action="{{ route('tenant.finance.quick-assign') }}" onsubmit="return confirm('Generate fee challans for all active students in this group?')">
+            @csrf
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Who to Charge <span style="color:var(--red);">*</span></label>
+                <select name="target_scope" id="quickTargetScope" onchange="toggleQuickScope()" required>
+                    <option value="all">🌍 All Active Students at Once</option>
+                    <option value="academic_term">🎓 Whole Semester</option>
+                    <option value="academic_class">🏫 Specific Class &amp; Section</option>
+                    <option value="cohort">📚 Entire Batch / Cohort</option>
+                </select>
+            </div>
+
+            <div class="form-group scope-box" id="scope_academic_term" style="display:none; margin-bottom:10px;">
+                <label>Select Semester <span style="color:var(--red);">*</span></label>
+                <select name="academic_term_id">
+                    <option value="">-- Choose semester --</option>
+                    @foreach($academicTerms as $term)
+                        <option value="{{ $term->id }}">{{ $term->program?->code ?? 'Program' }} · Semester {{ $term->semester_number }} ({{ $term->session?->name ?? '' }})</option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div class="form-group scope-box" id="scope_academic_class" style="display:none; margin-bottom:10px;">
+                <label>Select Class &amp; Section <span style="color:var(--red);">*</span></label>
+                <select name="academic_class_id">
+                    <option value="">-- Choose class &amp; section --</option>
+                    @foreach($academicClasses as $cls)
+                        <option value="{{ $cls->id }}">{{ $cls->name }} (Sec {{ $cls->section }})</option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div class="form-group scope-box" id="scope_cohort" style="display:none; margin-bottom:10px;">
+                <label>Select Batch / Cohort <span style="color:var(--red);">*</span></label>
+                <select name="cohort_id">
+                    <option value="">-- Choose batch --</option>
+                    @foreach($cohorts as $cohort)
+                        <option value="{{ $cohort->id }}">{{ $cohort->name }} ({{ $cohort->code }})</option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div style="display:grid; grid-template-columns: 1.5fr 1fr; gap:10px; margin-bottom:10px;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Fee Title / Challan Type <span style="color:var(--red);">*</span></label>
+                    <input name="fee_title" list="challanTypeList" value="{{ old('fee_title', 'Semester Tuition Fee') }}" required>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Fee Amount (PKR) <span style="color:var(--red);">*</span></label>
+                    <input type="number" name="amount" min="1" step="0.01" placeholder="e.g. 65000" required>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:12px;">
+                <label>Due Date</label>
+                <input type="date" name="due_date" value="{{ now()->addDays(30)->toDateString() }}">
+            </div>
+
+            <button type="submit" class="btn" style="background:#2563eb; width:100%;">⚡ Assign Fee &amp; Generate Challans</button>
+        </form>
+    </section>
+
+    <!-- 2. Dedicated Simple Fine Section -->
+    <section class="card" id="fines" style="margin-bottom:0; border-top:4px solid #dc2626; background:linear-gradient(180deg, #fef2f2 0%, #ffffff 95px);">
+        <h2 style="font-size:16px; font-weight:800; color:#991b1b; margin:0 0 4px 0;">⚖️ Fine (Simple Student Fine Entry)</h2>
+        <p style="font-size:12px; color:var(--muted); margin:0 0 14px 0;">
+            Enter or select a student (by Name or Roll No), add the fine amount, and write a short description.
+        </p>
+
+        <form method="POST" action="{{ route('tenant.finance.fines.quick') }}">
+            @csrf
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Student Name or Roll Number <span style="color:var(--red);">*</span></label>
+                <input name="student_lookup" list="studentLookupList" value="{{ old('student_lookup') }}" placeholder="Type Roll No (e.g. BSN-2025-0001) or Name" required>
+                <datalist id="studentLookupList">
+                    @foreach($students as $st)
+                        @php $roll = $st->identifiers->firstWhere('type', 'roll_number')?->value ?? $st->user->username; @endphp
+                        <option value="{{ $roll }}">{{ $st->user->name }} ({{ $roll }})</option>
+                    @endforeach
+                </datalist>
+            </div>
+
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Fine Amount (PKR) <span style="color:var(--red);">*</span></label>
+                    <input type="number" name="amount" min="1" step="0.01" value="{{ old('amount') }}" placeholder="e.g. 500" required>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Due Date</label>
+                    <input type="date" name="due_date" value="{{ now()->addDays(14)->toDateString() }}">
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:12px;">
+                <label>Description / Reason <span style="color:var(--red);">*</span></label>
+                <input name="description" value="{{ old('description') }}" placeholder="e.g. Late fee, Lab breakage, Library overdue fine" required>
+            </div>
+
+            <button type="submit" class="btn red" style="width:100%;">➕ Add Fine</button>
+        </form>
+
+        @if(isset($recentFines) && $recentFines->isNotEmpty())
+            <div style="margin-top:14px; border-top:1px solid var(--line); padding-top:10px;">
+                <div style="font-size:11.5px; font-weight:800; color:#475569; text-transform:uppercase; margin-bottom:6px;">Recent Fines ({{ $recentFines->count() }})</div>
+                <div style="max-height:190px; overflow-y:auto;">
+                    <table style="font-size:11.5px;">
+                        <thead>
+                            <tr>
+                                <th>Student / Roll</th>
+                                <th>Description</th>
+                                <th>Fine</th>
+                                <th>Challan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($recentFines as $fineItem)
+                                @php
+                                    $fineInv = $fineItem->invoice;
+                                    $fineStu = $fineInv?->student;
+                                    $fineRoll = $fineStu?->identifiers?->firstWhere('type', 'roll_number')?->value ?? ($fineStu?->user?->username ?? '—');
+                                @endphp
+                                <tr>
+                                    <td><strong>{{ $fineStu?->user?->name ?? '—' }}</strong><br><small style="color:var(--muted)">{{ $fineRoll }}</small></td>
+                                    <td>{{ $fineItem->description }}</td>
+                                    <td style="font-weight:800; color:#b91c1c;">PKR {{ number_format((float) $fineItem->amount, 0) }}</td>
+                                    <td>
+                                        @if($fineInv)
+                                            <a href="{{ route('tenant.finance.invoices.challan', $fineInv) }}" target="_blank" style="color:#1d4ed8; font-weight:700;">{{ $fineInv->invoice_number }} ↗</a>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
+    </section>
+</div>
+
+<script>
+function toggleQuickScope() {
+    const scope = document.getElementById('quickTargetScope').value;
+    document.querySelectorAll('.scope-box').forEach(el => { el.style.display = 'none'; });
+    const target = document.getElementById('scope_' + scope);
+    if (target) { target.style.display = 'block'; }
+}
+</script>
 
 <!-- SECTION 4: Invoices, Challans & Payments Ledger -->
 <section class="card" id="invoices">

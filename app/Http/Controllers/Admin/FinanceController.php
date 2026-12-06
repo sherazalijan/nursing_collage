@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicClass;
 use App\Models\AcademicSession;
+use App\Models\AcademicTerm;
 use App\Models\Cohort;
 use App\Models\FeeHead;
 use App\Models\FeeInvoice;
@@ -31,7 +33,7 @@ class FinanceController extends Controller
         $filters = $request->only(['search', 'cohort_id', 'academic_session_id', 'from', 'to', 'status']);
 
         $query = FeeInvoice::with([
-            'student.user', 'student.cohort', 'assignment',
+            'student.user', 'student.cohort', 'student.identifiers', 'assignment',
             'payments' => fn ($q) => $q->where('status', 'posted'),
             'payments.refunds',
             'adjustments',
@@ -145,12 +147,24 @@ class FinanceController extends Controller
             ->sortBy('month')
             ->values();
 
+        $recentFines = FeeInvoiceAdjustment::with([
+            'invoice.student.user',
+            'invoice.student.identifiers',
+        ])
+            ->where('type', 'fine')
+            ->latest()
+            ->take(25)
+            ->get();
+
         return view('admin.finance.index', [
             'heads' => FeeHead::orderBy('name')->get(),
             'structures' => FeeStructure::with(['items.feeHead', 'installments'])->latest()->get(),
-            'students' => Student::with(['user', 'cohort', 'program'])->orderBy('id')->get(),
+            'students' => Student::with(['user', 'cohort', 'program', 'identifiers'])->orderBy('id')->get(),
             'sessions' => AcademicSession::orderByDesc('starts_on')->get(),
             'cohorts' => Cohort::orderBy('name')->get(),
+            'academicTerms' => AcademicTerm::with(['program', 'session'])->orderBy('program_id')->orderBy('semester_number')->get(),
+            'academicClasses' => AcademicClass::with(['program', 'term'])->where('status', 'active')->orderBy('class_code')->get(),
+            'recentFines' => $recentFines,
             'invoices' => (clone $query)->latest()->paginate(30)->withQueryString(),
             'financeFilters' => $filters,
             'challanSetting' => FinanceChallanSetting::current($request->attributes->get('tenant')?->name),
@@ -897,6 +911,240 @@ class FinanceController extends Controller
             'invoice' => $invoice,
             'challanSetting' => $challanSetting,
         ]);
+    }
+
+    /**
+     * Quick 1-step fee assignment for an entire Semester, Class & Section, Batch, or All Active Students at once.
+     */
+    public function quickAssign(Request $request)
+    {
+        $data = $request->validate([
+            'target_scope' => ['required', 'in:all,academic_term,academic_class,cohort'],
+            'academic_term_id' => ['nullable', 'integer', 'exists:tenant.academic_terms,id'],
+            'academic_class_id' => ['nullable', 'integer', 'exists:tenant.academic_classes,id'],
+            'cohort_id' => ['nullable', 'integer', 'exists:tenant.cohorts,id'],
+            'fee_title' => ['required', 'string', 'max:120'],
+            'amount' => ['required', 'numeric', 'gt:0', 'max:99999999'],
+            'due_date' => ['nullable', 'date'],
+        ]);
+
+        $scope = $data['target_scope'];
+        if ($scope === 'academic_term' && empty($data['academic_term_id'])) {
+            return back()->withErrors(['academic_term_id' => 'Please select a semester to bill.']);
+        }
+        if ($scope === 'academic_class' && empty($data['academic_class_id'])) {
+            return back()->withErrors(['academic_class_id' => 'Please select a class & section to bill.']);
+        }
+        if ($scope === 'cohort' && empty($data['cohort_id'])) {
+            return back()->withErrors(['cohort_id' => 'Please select a batch / cohort to bill.']);
+        }
+
+        $billedCount = 0;
+
+        DB::connection('tenant')->transaction(function () use ($data, $scope, &$billedCount) {
+            $studentsQuery = Student::with('user')->where('academic_status', 'active');
+
+            if ($scope === 'cohort') {
+                $studentsQuery->where('cohort_id', (int) $data['cohort_id']);
+            } elseif ($scope === 'academic_class') {
+                $classId = (int) $data['academic_class_id'];
+                $studentsQuery->whereHas('classMemberships', fn ($q) => $q
+                    ->where('academic_class_id', $classId)
+                    ->where('status', 'active')
+                );
+            } elseif ($scope === 'academic_term') {
+                $term = AcademicTerm::findOrFail((int) $data['academic_term_id']);
+                $termStudentIds = Student::query()
+                    ->where('academic_status', 'active')
+                    ->where(function ($q) use ($term) {
+                        $q->whereHas('enrollments', fn ($eq) => $eq->where('academic_term_id', $term->id))
+                            ->orWhereHas('classMemberships', fn ($cq) => $cq
+                                ->where('status', 'active')
+                                ->whereHas('academicClass', fn ($ac) => $ac->where('academic_term_id', $term->id))
+                            );
+                    })
+                    ->pluck('id');
+
+                if ($termStudentIds->isNotEmpty()) {
+                    $studentsQuery->whereIn('id', $termStudentIds);
+                } else {
+                    $studentsQuery->where('program_id', $term->program_id);
+                }
+            }
+
+            $students = $studentsQuery->lockForUpdate()->get();
+
+            if ($students->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'target_scope' => 'No active students found for the selected semester, class, or batch.',
+                ]);
+            }
+
+            $head = FeeHead::firstOrCreate(
+                ['code' => 'SEM-FEE'],
+                [
+                    'name' => 'Semester Tuition Fee',
+                    'description' => 'Quick semester fee billing',
+                    'is_mandatory' => true,
+                    'status' => 'active',
+                ]
+            );
+
+            $feeTitle = trim($data['fee_title']);
+            $dueDate = $data['due_date'] ?? today()->addDays(30)->toDateString();
+
+            $structure = FeeStructure::create([
+                'code' => 'QF-'.now()->format('Ymd').'-'.strtoupper(Str::random(5)),
+                'name' => $feeTitle,
+                'status' => 'active',
+                'created_by' => Auth::guard('tenant')->id(),
+            ]);
+
+            $structure->items()->create([
+                'fee_head_id' => $head->id,
+                'amount' => round((float) $data['amount'], 2),
+            ]);
+
+            $structure->installments()->create([
+                'installment_number' => 1,
+                'label' => $feeTitle,
+                'due_date' => $dueDate,
+                'percentage' => 100,
+            ]);
+
+            $structure->load(['items.feeHead', 'installments']);
+
+            foreach ($students as $student) {
+                $this->provisionStudentFeeInvoices($student, $structure, null, $feeTitle);
+                $billedCount++;
+            }
+        });
+
+        return back()->with(
+            'status',
+            "Assigned {$data['fee_title']} (PKR ".number_format((float) $data['amount'], 2).") to {$billedCount} active student(s)."
+        );
+    }
+
+    /**
+     * Issue a fine simply by choosing or typing Student Name / Roll Number, Amount, and Description.
+     */
+    public function storeQuickFine(Request $request)
+    {
+        $data = $request->validate([
+            'student_id' => ['nullable', 'integer', 'exists:tenant.students,id'],
+            'student_lookup' => ['nullable', 'string', 'max:120'],
+            'amount' => ['required', 'numeric', 'gt:0', 'max:999999'],
+            'description' => ['required', 'string', 'max:250'],
+            'due_date' => ['nullable', 'date'],
+        ]);
+
+        $student = null;
+        if (! empty($data['student_id'])) {
+            $student = Student::with('user')->find($data['student_id']);
+        } elseif (! empty($data['student_lookup'])) {
+            $lookup = trim($data['student_lookup']);
+            $normalized = mb_strtolower($lookup);
+            $like = DB::connection('tenant')->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+
+            $student = Student::with('user')
+                ->whereHas('identifiers', fn ($q) => $q->where('normalized_value', $normalized)->orWhere('value', $like, "%{$lookup}%"))
+                ->orWhereHas('user', fn ($q) => $q
+                    ->where('username', $like, $lookup)
+                    ->orWhere('email', $like, $lookup)
+                    ->orWhere('name', $like, "%{$lookup}%")
+                )
+                ->first();
+        }
+
+        if (! $student) {
+            return back()->withInput()->withErrors([
+                'student_lookup' => 'Please select a student or enter a valid student name or roll number.',
+            ]);
+        }
+
+        $amount = round((float) $data['amount'], 2);
+        $description = trim($data['description']);
+        $invoiceNumber = null;
+
+        DB::connection('tenant')->transaction(function () use ($student, $amount, $description, $data, &$invoiceNumber) {
+            $head = FeeHead::firstOrCreate(
+                ['code' => 'FINE'],
+                [
+                    'name' => 'Student Fine / Penalty',
+                    'description' => 'Disciplinary, late, or breakage fine',
+                    'is_mandatory' => false,
+                    'status' => 'active',
+                ]
+            );
+
+            $structure = FeeStructure::firstOrCreate(
+                ['code' => 'FINES-GENERAL'],
+                [
+                    'name' => 'General Student Fines',
+                    'status' => 'active',
+                    'created_by' => Auth::guard('tenant')->id(),
+                ]
+            );
+
+            $installment = $structure->installments()->first();
+            if (! $installment) {
+                $installment = $structure->installments()->create([
+                    'installment_number' => 1,
+                    'label' => 'Fine Challan',
+                    'due_date' => today()->addDays(14)->toDateString(),
+                    'percentage' => 100,
+                ]);
+            }
+
+            $assignment = StudentFeeAssignment::firstOrCreate(
+                [
+                    'student_id' => $student->id,
+                    'fee_structure_id' => $structure->id,
+                ],
+                [
+                    'assigned_by' => Auth::guard('tenant')->id(),
+                    'status' => 'active',
+                ]
+            );
+
+            $invoiceNumber = 'FINE-'.strtoupper(Str::random(10));
+            $invoice = FeeInvoice::create([
+                'student_fee_assignment_id' => $assignment->id,
+                'student_id' => $student->id,
+                'installment_id' => $installment->id,
+                'invoice_number' => $invoiceNumber,
+                'challan_type' => 'Fine / Penalty Challan',
+                'issue_date' => today(),
+                'due_date' => $data['due_date'] ?? today()->addDays(14),
+                'subtotal' => 0,
+                'discount_amount' => 0,
+                'fine_amount' => $amount,
+                'total_amount' => $amount,
+                'status' => 'unpaid',
+                'notes' => $description,
+                'created_by' => Auth::guard('tenant')->id(),
+            ]);
+
+            $invoice->items()->create([
+                'fee_head_id' => $head->id,
+                'description' => "Fine: {$description}",
+                'amount' => $amount,
+            ]);
+
+            FeeInvoiceAdjustment::create([
+                'fee_invoice_id' => $invoice->id,
+                'type' => 'fine',
+                'description' => $description,
+                'amount' => $amount,
+                'created_by' => Auth::guard('tenant')->id(),
+            ]);
+        });
+
+        return back()->with(
+            'status',
+            "Fine added for {$student->user->name}: PKR ".number_format($amount, 2)." ({$description}) · Challan {$invoiceNumber}."
+        );
     }
 }
 

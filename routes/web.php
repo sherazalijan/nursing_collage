@@ -431,6 +431,14 @@ Route::middleware([
         FinanceController::class, 'assignCohort',
     ])->name('assignments.bulk');
 
+    Route::post('/quick-assign', [
+        FinanceController::class, 'quickAssign',
+    ])->name('quick-assign');
+
+    Route::post('/fines/quick', [
+        FinanceController::class, 'storeQuickFine',
+    ])->name('fines.quick');
+
     Route::post('/invoices/{invoice}/payments', [
         FinanceController::class, 'recordPayment',
     ])->name('payments.store');

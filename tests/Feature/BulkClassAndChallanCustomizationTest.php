@@ -13,6 +13,7 @@ use App\Models\CollegeDomain;
 use App\Models\Department;
 use App\Models\FeeHead;
 use App\Models\FeeInvoice;
+use App\Models\FeeInvoiceAdjustment;
 use App\Models\FeeStructure;
 use App\Models\FinanceChallanSetting;
 use App\Models\Program;
@@ -20,6 +21,7 @@ use App\Models\Role;
 use App\Models\StaffProfile;
 use App\Models\Student;
 use App\Models\StudentFeeAssignment;
+use App\Models\StudentIdentifier;
 use App\Models\SuperAdmin;
 use App\Models\TenantDatabase;
 use App\Models\TenantUser;
@@ -603,6 +605,139 @@ class BulkClassAndChallanCustomizationTest extends TestCase
             ->actingAs($teacher, 'tenant')
             ->post('http://demo.test/logout')
             ->assertRedirect(route('tenant.login'));
+    }
+
+    public function test_quick_semester_fee_assignment_and_simple_fine_section(): void
+    {
+        $college = $this->createCollege('Demo College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $accountant = $this->createTenantUser('Accountant User', 'accountant', 'accountant');
+        [$classA, $classB] = $this->createAcademicClasses($accountant->id);
+
+        $studentUser1 = $this->createTenantUser('Ayesha Khan', 'bsn-2025-301', 'student');
+        $student1 = Student::create([
+            'user_id' => $studentUser1->id,
+            'program_id' => $classA->program_id,
+            'cohort_id' => $classA->cohort_id,
+            'academic_status' => 'active',
+            'admission_date' => now()->toDateString(),
+        ]);
+        StudentIdentifier::create([
+            'student_id' => $student1->id,
+            'type' => 'roll_no',
+            'value' => 'BSN-2025-301',
+            'normalized_value' => 'bsn2025301',
+            'is_primary' => true,
+        ]);
+        AcademicClassMembership::create([
+            'academic_class_id' => $classA->id,
+            'student_id' => $student1->id,
+            'status' => 'active',
+            'joined_on' => now()->toDateString(),
+        ]);
+
+        $studentUser2 = $this->createTenantUser('Bilal Ahmed', 'bsn-2025-302', 'student');
+        $student2 = Student::create([
+            'user_id' => $studentUser2->id,
+            'program_id' => $classB->program_id,
+            'cohort_id' => $classB->cohort_id,
+            'academic_status' => 'active',
+            'admission_date' => now()->toDateString(),
+        ]);
+        AcademicClassMembership::create([
+            'academic_class_id' => $classB->id,
+            'student_id' => $student2->id,
+            'status' => 'active',
+            'joined_on' => now()->toDateString(),
+        ]);
+
+        // 1. Finance dashboard renders simplified Quick Assign & Fine sections
+        $indexResponse = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($accountant, 'tenant')
+            ->get('http://demo.test/admin/finance');
+
+        $indexResponse->assertOk();
+        $indexResponse->assertSee('Quick Assign Fee');
+        $indexResponse->assertSee('Fine (Simple Student Fine Entry)');
+
+        // 2. Quick-assign semester fee to whole academic term
+        $termAssignResponse = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($accountant, 'tenant')
+            ->post('http://demo.test/admin/finance/quick-assign', [
+                'target_scope' => 'academic_term',
+                'academic_term_id' => $classA->academic_term_id,
+                'fee_title' => 'Semester 1 Tuition Fee',
+                'amount' => 55000,
+                'due_date' => now()->addDays(14)->toDateString(),
+            ]);
+
+        $termAssignResponse->assertRedirect();
+        $termAssignResponse->assertSessionHasNoErrors();
+
+        $this->assertSame(1, FeeInvoice::where('student_id', $student1->id)->where('total_amount', 55000)->count());
+        $this->assertSame(1, FeeInvoice::where('student_id', $student2->id)->where('total_amount', 55000)->count());
+
+        // 3. Quick-assign fee to all active students at once without manual structure setup
+        $allAssignResponse = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($accountant, 'tenant')
+            ->post('http://demo.test/admin/finance/quick-assign', [
+                'target_scope' => 'all',
+                'fee_title' => 'Annual Lab Charge',
+                'amount' => 5000,
+                'due_date' => now()->addDays(21)->toDateString(),
+            ]);
+
+        $allAssignResponse->assertRedirect();
+        $allAssignResponse->assertSessionHasNoErrors();
+
+        $this->assertSame(1, FeeInvoice::where('student_id', $student1->id)->where('total_amount', 5000)->count());
+        $this->assertSame(1, FeeInvoice::where('student_id', $student2->id)->where('total_amount', 5000)->count());
+
+        // 4. Add a simple student fine by roll number + amount + description
+        $fineResponse = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($accountant, 'tenant')
+            ->post('http://demo.test/admin/finance/fines/quick', [
+                'student_lookup' => 'BSN-2025-301',
+                'amount' => 750,
+                'description' => 'Late Fee Penalty',
+                'due_date' => now()->addDays(7)->toDateString(),
+            ]);
+
+        $fineResponse->assertRedirect();
+        $fineResponse->assertSessionHasNoErrors();
+
+        $fineInvoice = FeeInvoice::where('student_id', $student1->id)
+            ->where('challan_type', 'Fine / Penalty Challan')
+            ->first();
+        $this->assertNotNull($fineInvoice);
+        $this->assertSame(0.0, (float) $fineInvoice->subtotal);
+        $this->assertSame(750.0, (float) $fineInvoice->fine_amount);
+        $this->assertSame(750.0, (float) $fineInvoice->total_amount);
+        $this->assertSame('Late Fee Penalty', $fineInvoice->notes);
+
+        $fineAdjustment = FeeInvoiceAdjustment::where('fee_invoice_id', $fineInvoice->id)
+            ->where('type', 'fine')
+            ->first();
+        $this->assertNotNull($fineAdjustment);
+        $this->assertSame(750.0, (float) $fineAdjustment->amount);
+
+        // 5. Recent Fines section renders fine and challan renders cleanly
+        $afterFineIndex = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($accountant, 'tenant')
+            ->get('http://demo.test/admin/finance');
+
+        $afterFineIndex->assertOk();
+        $afterFineIndex->assertSee('Late Fee Penalty');
+        $afterFineIndex->assertSee('750');
+
+        $fineChallan = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($accountant, 'tenant')
+            ->get("http://demo.test/admin/finance/invoices/{$fineInvoice->id}/challan");
+
+        $fineChallan->assertOk();
+        $fineChallan->assertSee('Fine / Penalty Challan');
+        $fineChallan->assertSee('PKR 750.00');
     }
 
     private function createAcademicClasses(int $creatorId): array
