@@ -30,7 +30,7 @@ class AcademicManagementController extends Controller
             'programs' => Program::with('department')->orderBy('name')->get(),
             'sessions' => AcademicSession::orderByDesc('starts_on')->get(),
             'cohorts' => Cohort::with('program')->orderByDesc('starting_year')->get(),
-            'subjects' => Subject::with(['offerings.term.program', 'offerings.term.session'])
+            'subjects' => Subject::with(['offerings.term.program', 'offerings.term.session', 'offerings.teachers'])
                 ->orderBy('name')->get(),
             'terms' => AcademicTerm::with(['program', 'session'])
                 ->orderBy('program_id')

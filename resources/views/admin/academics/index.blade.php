@@ -267,7 +267,12 @@
                     <div class="grid2" style="align-items:end;">
                         <div class="fg">
                             <label>Subject Name *</label>
-                            <input name="name" placeholder="e.g. Anatomy" required>
+                            <input name="name" list="allSubjectsList" placeholder="e.g. Anatomy" required>
+                            <datalist id="allSubjectsList">
+                                @foreach($subjects as $subj)
+                                    <option value="{{ $subj->name }}">
+                                @endforeach
+                            </datalist>
                         </div>
                         <div class="fg">
                             <label>Teacher (Optional)</label>
@@ -302,7 +307,7 @@
             @endif
         </section>
 
-        <section class="card">
+        <section class="card" style="margin-bottom:18px;">
             <h2 style="margin:0 0 12px;">Subjects — Assign Teacher</h2>
             <div class="table-wrap">
                 <table>
@@ -348,6 +353,70 @@
                             </tr>
                         @empty
                             <tr><td colspan="4" style="color:var(--muted);">No subjects yet. Add one above.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card">
+            <h2 style="margin:0 0 12px;">All Subjects List ({{ $subjects->count() }})</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Subject</th>
+                            <th>Semesters</th>
+                            <th>Teachers</th>
+                            <th>Add to Semester &amp; Teacher</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($subjects as $subj)
+                            <tr>
+                                <td><strong>{{ $subj->name }}</strong></td>
+                                <td>
+                                    @forelse($subj->offerings as $off)
+                                        <span class="tag">{{ $off->term?->program?->code ?? 'PRG' }} · Sem {{ $off->term?->semester_number }}</span>
+                                    @empty
+                                        <span style="color:var(--muted);font-size:12px;">Not in any semester</span>
+                                    @endforelse
+                                </td>
+                                <td>
+                                    @php
+                                        $subjTeachers = $subj->offerings->flatMap->teachers->unique('id');
+                                    @endphp
+                                    @forelse($subjTeachers as $teacher)
+                                        <span class="tag green">{{ $teacher->name }}</span>
+                                    @empty
+                                        <span style="color:var(--muted);font-size:12px;">—</span>
+                                    @endforelse
+                                </td>
+                                <td>
+                                    @if($terms->isNotEmpty())
+                                        <form method="POST" action="{{ route('tenant.admin.academics.subjects.add-semesters', $subj->id) }}" class="inline-assign" style="flex-wrap:wrap;">
+                                            @csrf
+                                            <select name="academic_term_ids[]" required>
+                                                <option value="">-- Semester --</option>
+                                                @foreach($terms as $term)
+                                                    <option value="{{ $term->id }}">{{ $term->program->code ?? $term->program->name }} · Sem {{ $term->semester_number }}</option>
+                                                @endforeach
+                                            </select>
+                                            <select name="teacher_user_id">
+                                                <option value="">-- Teacher (opt.) --</option>
+                                                @foreach($teachers as $teacher)
+                                                    <option value="{{ $teacher->id }}">{{ $teacher->name }}</option>
+                                                @endforeach
+                                            </select>
+                                            <button type="submit" class="btn sm">Add</button>
+                                        </form>
+                                    @else
+                                        <span style="color:var(--muted);font-size:12px;">Create semester first</span>
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="4" style="color:var(--muted);">No subjects created yet.</td></tr>
                         @endforelse
                     </tbody>
                 </table>

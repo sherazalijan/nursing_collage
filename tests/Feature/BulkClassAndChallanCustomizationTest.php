@@ -952,6 +952,15 @@ class BulkClassAndChallanCustomizationTest extends TestCase
                 ->where('teacher_user_id', $teacher->id)
                 ->exists()
         );
+
+        // 5. Full list of subjects shows every subject in the college
+        $afterPage = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/academics');
+        $afterPage->assertOk();
+        $afterPage->assertSee('All Subjects List (2)');
+        $afterPage->assertSee('Anatomy & Physiology');
+        $afterPage->assertSee('Pharmacology');
     }
 
     private function createAcademicClasses(int $creatorId): array
