@@ -503,7 +503,7 @@ class DashboardController extends Controller
 
         if (in_array('teacher', $roles, true) || in_array('clinical_instructor', $roles, true)) {
             $actions[] = ['label' => 'Mark attendance', 'icon' => '📋', 'url' => route('tenant.attendance.index')];
-            $actions[] = ['label' => 'Enter exam marks', 'icon' => '✏️', 'url' => route('tenant.exams.index')];
+            $actions[] = ['label' => 'Quizzes, assignments & marks', 'icon' => '📝', 'url' => route('tenant.exams.index')];
         }
 
         if (in_array('clinical_instructor', $roles, true) || in_array('hospital_coordinator', $roles, true)) {

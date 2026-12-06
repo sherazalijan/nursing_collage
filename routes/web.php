@@ -324,11 +324,22 @@ Route::middleware([
         AssessmentManagementController::class,
         'addGrade',
     ])->name('grades.store');
+});
 
+Route::middleware([
+    ResolveTenant::class,
+    EnsureTenantAuthenticated::class,
+    EnsureTenantRole::class.':college_admin,examination_controller,teacher,clinical_instructor',
+])->prefix('admin/examinations')->name('tenant.exams.')->group(function () {
     Route::post('/components', [
         AssessmentManagementController::class,
         'addComponent',
     ])->name('components.store');
+
+    Route::delete('/components/{component}', [
+        AssessmentManagementController::class,
+        'deleteComponent',
+    ])->whereNumber('component')->name('components.destroy');
 });
 
 Route::middleware([

@@ -76,54 +76,98 @@
                 </table></div>
             </div>
         </details>
+    @endif
 
-        <section class="card">
-            <h2>2. Create an assessment component (Quiz, Midterm, Final, Clinical)</h2>
+    @if($canCreateAssessments ?? $canManageExams)
+        <section class="card" style="border-left:4px solid #2563eb;">
+            <h2>{{ $canManageExams ? '2. Create an Assessment Component (Quiz, Assignment, Midterm, Final)' : 'Create Quiz, Assignment or Assessment' }}</h2>
             <form method="POST" action="{{ route('tenant.exams.components.store') }}">
                 @csrf
                 <div class="grid">
-                    <div><label>Course offering</label><select name="course_offering_id" required>
-                        <option value="">Select course</option>
-                        @foreach($offerings as $offering)
-                            <option value="{{ $offering->id }}">{{ $offering->offering_code }} — {{ $offering->subject->name }} — {{ $offering->term->program->name }}</option>
-                        @endforeach
-                    </select></div>
-                    <div><label>Calculation mode</label><select name="assessment_mode" required><option value="weighted">Weighted percentage</option><option value="raw">Raw total marks</option></select></div>
-                    <div><label>Component name</label><input name="name" placeholder="Midterm examination" required></div>
-                    <div><label>Component type</label><select name="component_type">
-                        <option value="quiz">Quiz</option><option value="assignment">Assignment</option>
-                        <option value="midterm">Midterm</option><option value="final">Final examination</option>
-                        <option value="practical">Practical</option><option value="clinical">Clinical</option>
-                        <option value="viva">Viva</option><option value="other">Other</option>
-                    </select></div>
-                    <div><label>Maximum marks</label><input type="number" name="max_marks" min="0.01" step="0.01" required></div>
-                    <div><label>Weight percentage (weighted mode only)</label><input type="number" name="weight_percentage" min="0.01" max="100" step="0.01"></div>
-                    <div><label>Assessment date</label><input type="date" name="assessment_date"></div>
+                    <div>
+                        <label>Subject / Course *</label>
+                        <select name="course_offering_id" required>
+                            <option value="">-- Select Subject --</option>
+                            @foreach($offerings as $offering)
+                                <option value="{{ $offering->id }}">{{ $offering->subject->name }} ({{ $offering->term->program->code ?? $offering->term->program->name }} · Sem {{ $offering->term->semester_number }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label>Type *</label>
+                        <select name="component_type" required>
+                            <option value="quiz">Quiz</option>
+                            <option value="assignment">Assignment</option>
+                            <option value="viva">Presentation / Viva</option>
+                            <option value="practical">Practical / Lab</option>
+                            <option value="clinical">Clinical Evaluation</option>
+                            <option value="midterm">Midterm</option>
+                            <option value="final">Final Examination</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label>Title *</label>
+                        <input name="name" placeholder="e.g. Quiz 1 or Assignment 1" required>
+                    </div>
+                    <div>
+                        <label>Total Marks *</label>
+                        <input type="number" name="max_marks" min="0.01" step="0.01" value="10" required>
+                    </div>
+                    <div>
+                        <label>Date (Optional)</label>
+                        <input type="date" name="assessment_date">
+                    </div>
+                    @if($canManageExams)
+                        <div>
+                            <label>Calculation Mode</label>
+                            <select name="assessment_mode" id="assessmentModeSelect" onchange="toggleWeightBox()">
+                                <option value="raw">Simple Marks (Raw total)</option>
+                                <option value="weighted">Weighted percentage (%)</option>
+                            </select>
+                        </div>
+                        <div id="weightPercentageBox" style="display:none;">
+                            <label>Weight Percentage (%)</label>
+                            <input type="number" name="weight_percentage" id="weightPercentageInput" min="0.01" max="100" step="0.01" placeholder="e.g. 20">
+                        </div>
+                    @else
+                        <input type="hidden" name="assessment_mode" value="raw">
+                    @endif
                 </div>
-                <p class="muted">For weighted mode, component weights must total 100% before submitting. Raw mode simply sums marks earned across components.</p>
-                <button type="submit" class="btn sm">Create assessment component</button>
+                <button type="submit" class="btn sm">+ Create &amp; Ready for Marks</button>
             </form>
         </section>
     @endif
 
     <section class="card">
-        <h2>{{ $canManageExams ? '3. ' : '' }}Courses, Marks Entry & Result Publishing</h2>
+        <h2>{{ $canManageExams ? '3. ' : '' }}My Subjects, Quizzes, Assignments &amp; Marks</h2>
         <div class="scroll"><table>
-            <thead><tr><th>Course</th><th>Mode</th><th>Components</th><th>Submitted</th><th>Approved</th><th>Published</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Subject</th><th>Mode</th><th>Quizzes / Assignments / Exams</th><th>Submitted</th><th>Approved</th><th>Published</th><th>Actions</th></tr></thead>
             <tbody>
             @forelse($offerings as $offering)
+                @php
+                    $isLocked = $offering->results->whereIn('status', ['approved', 'published'])->isNotEmpty();
+                @endphp
                 <tr>
                     <td>
                         <strong>{{ $offering->subject->name }}</strong><br>
-                        <code>{{ $offering->offering_code }}</code><br>
                         <span class="muted">{{ $offering->term->program->name }} — Semester {{ $offering->term->semester_number }}</span>
                     </td>
                     <td>{{ $offering->assessment_mode === 'weighted' ? 'Weighted' : 'Raw marks' }}</td>
                     <td>
                         @forelse($offering->assessmentComponents as $component)
-                            <div class="tag">{{ $component->name }} ({{ $component->max_marks }})</div>
+                            <div class="tag">
+                                {{ ucfirst($component->component_type) }}: {{ $component->name }} ({{ $component->max_marks }})
+                                @if(! $isLocked && ($canCreateAssessments ?? $canManageExams))
+                                    <form method="POST" action="{{ route('tenant.exams.components.destroy', $component) }}" style="display:inline;margin:0;" onsubmit="return confirm('Delete {{ $component->name }}?')">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" title="Delete" style="background:none;border:none;color:#b91c1c;font-weight:800;cursor:pointer;padding:0 2px;line-height:1;">×</button>
+                                    </form>
+                                @endif
+                            </div>
                         @empty
-                            —
+                            <span class="muted">No quiz or assignment yet</span>
                         @endforelse
                     </td>
                     <td><strong>{{ $offering->results->where('status','submitted')->count() }}</strong></td>
@@ -132,7 +176,7 @@
                     <td>
                         @foreach($offering->assessmentComponents as $component)
                             <div style="margin-bottom:4px;">
-                                <a class="btn sm" href="{{ route('tenant.exams.marks', $component) }}">✏️ Enter {{ $component->name }} marks</a>
+                                <a class="btn sm" href="{{ route('tenant.exams.marks', $component) }}">✏️ Enter {{ $component->name }} Marks</a>
                             </div>
                         @endforeach
 
@@ -158,11 +202,24 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="7">{{ $canManageExams ? 'No course offerings exist yet. Create courses in Academic Management first.' : 'No assigned course offerings found.' }}</td></tr>
+                <tr><td colspan="7">{{ $canManageExams ? 'No course offerings exist yet. Create subjects in Academics first.' : 'No assigned subjects found yet.' }}</td></tr>
             @endforelse
             </tbody>
         </table></div>
     </section>
+
+    <script>
+        function toggleWeightBox() {
+            const mode = document.getElementById('assessmentModeSelect');
+            const box = document.getElementById('weightPercentageBox');
+            const input = document.getElementById('weightPercentageInput');
+            if (!mode || !box || !input) return;
+            const isWeighted = mode.value === 'weighted';
+            box.style.display = isWeighted ? 'block' : 'none';
+            input.required = isWeighted;
+        }
+        document.addEventListener('DOMContentLoaded', toggleWeightBox);
+    </script>
 
     @if($canViewAnalytics ?? $canManageExams)
         @include('admin.examinations._analytics')

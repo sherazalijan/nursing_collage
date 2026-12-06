@@ -40,8 +40,13 @@ class AssessmentManagementController extends Controller
 
         $offerings = $offeringsQuery->latest()->get();
 
+        $canCreateAssessments = $canManageExams
+            || $user->hasRole('teacher')
+            || $user->hasRole('clinical_instructor');
+
         return view('admin.examinations.index', [
             'canManageExams' => $canManageExams,
+            'canCreateAssessments' => $canCreateAssessments,
             'canViewAnalytics' => $canViewAnalytics,
             'offerings' => $offerings,
             'grades' => GradingRule::orderBy('sort_order')
@@ -361,7 +366,7 @@ class AssessmentManagementController extends Controller
     {
         $data = $request->validate([
             'course_offering_id' => ['required', 'exists:tenant.course_offerings,id'],
-            'assessment_mode' => ['required', 'in:weighted,raw'],
+            'assessment_mode' => ['nullable', 'in:weighted,raw'],
             'name' => ['required', 'string', 'max:150'],
             'component_type' => [
                 'required',
@@ -379,6 +384,20 @@ class AssessmentManagementController extends Controller
         ]);
 
         $offering = CourseOffering::findOrFail($data['course_offering_id']);
+        $user = Auth::guard('tenant')->user();
+
+        if (! ($user->hasRole('college_admin') || $user->hasRole('examination_controller'))) {
+            $this->authorizeMarking($offering);
+        }
+
+        $mode = ($data['assessment_mode'] ?? null)
+            ?: (filled($data['weight_percentage'] ?? null) ? 'weighted' : 'raw');
+
+        if ($mode === 'weighted' && empty($data['weight_percentage'])) {
+            throw ValidationException::withMessages([
+                'weight_percentage' => 'Weight percentage is required in weighted calculation mode.',
+            ]);
+        }
 
         if ($offering->results()->whereIn('status', [
             'approved', 'published',
@@ -391,7 +410,7 @@ class AssessmentManagementController extends Controller
         $nameExists = AssessmentComponent::where(
             'course_offering_id',
             $offering->id
-        )->where('name', $data['name'])->exists();
+        )->where('name', trim($data['name']))->exists();
 
         if ($nameExists) {
             throw ValidationException::withMessages([
@@ -399,25 +418,49 @@ class AssessmentManagementController extends Controller
             ]);
         }
 
-        DB::connection('tenant')->transaction(function () use ($data, $offering) {
-            $offering->update([
-                'assessment_mode' => $data['assessment_mode'],
-            ]);
+        DB::connection('tenant')->transaction(function () use ($data, $offering, $mode) {
+            if ($mode !== $offering->assessment_mode) {
+                $offering->update([
+                    'assessment_mode' => $mode,
+                ]);
+            }
 
             AssessmentComponent::create([
                 'course_offering_id' => $offering->id,
-                'name' => $data['name'],
+                'name' => trim($data['name']),
                 'component_type' => $data['component_type'],
                 'max_marks' => $data['max_marks'],
-                'weight_percentage' => $data['assessment_mode'] === 'weighted'
-                    ? $data['weight_percentage']
+                'weight_percentage' => $mode === 'weighted'
+                    ? ($data['weight_percentage'] ?? null)
                     : null,
                 'sort_order' => $offering->assessmentComponents()->count() + 1,
                 'assessment_date' => $data['assessment_date'] ?? null,
             ]);
         });
 
-        return back()->with('status', 'Assessment component created.');
+        return back()->with('status', 'Assessment / quiz created.');
+    }
+
+    public function deleteComponent(AssessmentComponent $component)
+    {
+        $component->load('offering');
+        $offering = $component->offering;
+        $user = Auth::guard('tenant')->user();
+
+        if (! ($user->hasRole('college_admin') || $user->hasRole('examination_controller'))) {
+            $this->authorizeMarking($offering);
+        }
+
+        if ($offering->results()->whereIn('status', ['approved', 'published'])->exists()) {
+            abort(409, 'Assessments cannot be removed after results are approved.');
+        }
+
+        DB::connection('tenant')->transaction(function () use ($component) {
+            AssessmentMark::where('assessment_component_id', $component->id)->delete();
+            $component->delete();
+        });
+
+        return back()->with('status', 'Assessment removed.');
     }
 
     public function marks(Request $request, AssessmentComponent $component)
@@ -486,7 +529,7 @@ class AssessmentManagementController extends Controller
             // and the database writes.
             $enrollmentQuery = StudentEnrollment::query()
                 ->where('academic_term_id', $component->offering->academic_term_id)
-                ->where('status', 'enrolled');
+                ->whereIn('status', ['enrolled', 'active']);
 
             if ($component->offering->cohort_id) {
                 $enrollmentQuery->whereHas('student', fn ($query) => $query->where('cohort_id', $component->offering->cohort_id)
@@ -744,7 +787,7 @@ class AssessmentManagementController extends Controller
     {
         $query = StudentEnrollment::with(['student.user'])
             ->where('academic_term_id', $offering->academic_term_id)
-            ->where('status', 'enrolled');
+            ->whereIn('status', ['enrolled', 'active']);
 
         if ($offering->cohort_id) {
             $query->whereHas('student', fn ($q) => $q->where('cohort_id', $offering->cohort_id)

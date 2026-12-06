@@ -130,7 +130,10 @@
 
             @if($isCollegeAdmin || $hasRole('examination_controller') || $hasRole('teacher') || $hasRole('clinical_instructor') || $isOversight)
                 <div class="nav-section">Academic operations</div>
-                <a class="nav-link {{ request()->routeIs('tenant.exams.index', 'tenant.exams.marks*') ? 'active' : '' }}" href="{{ route('tenant.exams.index') }}"><span class="nav-icon">🏆</span> Examinations</a>
+                <a class="nav-link {{ request()->routeIs('tenant.exams.index', 'tenant.exams.marks*') ? 'active' : '' }}" href="{{ route('tenant.exams.index') }}">
+                    <span class="nav-icon">{{ ($isCollegeAdmin || $hasRole('examination_controller') || $isOversight) ? '🏆' : '📝' }}</span>
+                    {{ ($isCollegeAdmin || $hasRole('examination_controller') || $isOversight) ? 'Examinations' : 'Quizzes & assignments' }}
+                </a>
                 @if($isCollegeAdmin || $hasRole('examination_controller') || $isOversight)
                     <a class="nav-link {{ request()->routeIs('tenant.exams.analytics') ? 'active' : '' }}" href="{{ route('tenant.exams.analytics') }}"><span class="nav-icon">📊</span> Exam analytics</a>
                 @endif

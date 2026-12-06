@@ -6,6 +6,8 @@ use App\Models\AcademicClass;
 use App\Models\AcademicClassMembership;
 use App\Models\AcademicSession;
 use App\Models\AcademicTerm;
+use App\Models\AssessmentComponent;
+use App\Models\AssessmentMark;
 use App\Models\BiometricPunchLog;
 use App\Models\Cohort;
 use App\Models\College;
@@ -21,6 +23,7 @@ use App\Models\Program;
 use App\Models\Role;
 use App\Models\StaffProfile;
 use App\Models\Student;
+use App\Models\StudentEnrollment;
 use App\Models\StudentFeeAssignment;
 use App\Models\StudentIdentifier;
 use App\Models\Subject;
@@ -961,6 +964,149 @@ class BulkClassAndChallanCustomizationTest extends TestCase
         $afterPage->assertSee('All Subjects List (2)');
         $afterPage->assertSee('Anatomy & Physiology');
         $afterPage->assertSee('Pharmacology');
+    }
+
+    public function test_teacher_can_create_manage_and_grade_quizzes_and_assignments_in_own_portal(): void
+    {
+        $college = $this->createCollege('Demo College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('College Admin', 'admin_demo', 'college_admin');
+        $teacher = $this->createTenantUser('Dr. Nadia', 'nadia.teacher', 'teacher');
+        $otherTeacher = $this->createTenantUser('Prof. Tariq', 'tariq.teacher', 'teacher');
+        [$classA] = $this->createAcademicClasses($admin->id);
+
+        $subjectOwned = Subject::create([
+            'code' => 'ANAT-101',
+            'name' => 'Anatomy I',
+            'credit_hours' => 3,
+            'delivery_type' => 'theory',
+        ]);
+        $subjectOther = Subject::create([
+            'code' => 'MICR-102',
+            'name' => 'Microbiology',
+            'credit_hours' => 3,
+            'delivery_type' => 'theory',
+        ]);
+
+        $ownedOffering = CourseOffering::create([
+            'offering_code' => 'BSN-S1-ANAT-A',
+            'academic_term_id' => $classA->academic_term_id,
+            'subject_id' => $subjectOwned->id,
+            'section' => 'A',
+            'status' => 'active',
+        ]);
+        $otherOffering = CourseOffering::create([
+            'offering_code' => 'BSN-S1-MICR-A',
+            'academic_term_id' => $classA->academic_term_id,
+            'subject_id' => $subjectOther->id,
+            'section' => 'A',
+            'status' => 'active',
+        ]);
+
+        TeacherAssignment::create([
+            'course_offering_id' => $ownedOffering->id,
+            'teacher_user_id' => $teacher->id,
+            'assignment_role' => 'lead',
+            'assigned_by' => $admin->id,
+        ]);
+        TeacherAssignment::create([
+            'course_offering_id' => $otherOffering->id,
+            'teacher_user_id' => $otherTeacher->id,
+            'assignment_role' => 'lead',
+            'assigned_by' => $admin->id,
+        ]);
+
+        $studentUser = $this->createTenantUser('Ayesha Khan', 'bsn-2026-001', 'student');
+        $student = Student::create([
+            'user_id' => $studentUser->id,
+            'program_id' => $classA->program_id,
+            'cohort_id' => $classA->cohort_id,
+            'academic_status' => 'active',
+            'admission_date' => now()->toDateString(),
+        ]);
+        StudentEnrollment::create([
+            'student_id' => $student->id,
+            'academic_term_id' => $classA->academic_term_id,
+            'enrolled_at' => now()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        // 1. Teacher dashboard & sidebar show Quizzes & assignments link and creation form
+        $dash = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->get('http://demo.test/dashboard');
+        $dash->assertOk();
+        $dash->assertSee('Quizzes &amp; assignments', false);
+
+        $portal = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->get('http://demo.test/admin/examinations');
+        $portal->assertOk();
+        $portal->assertSee('Create Quiz, Assignment or Assessment');
+        $portal->assertSee('Anatomy I');
+        $portal->assertDontSee('Microbiology');
+
+        // 2. Teacher creates a Quiz (10 marks) and Assignment (20 marks) without needing weighted mode
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->post('http://demo.test/admin/examinations/components', [
+                'course_offering_id' => $ownedOffering->id,
+                'component_type' => 'quiz',
+                'name' => 'Quiz 1',
+                'max_marks' => 10,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->post('http://demo.test/admin/examinations/components', [
+                'course_offering_id' => $ownedOffering->id,
+                'component_type' => 'assignment',
+                'name' => 'Assignment 1',
+                'max_marks' => 20,
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $quiz = AssessmentComponent::where('course_offering_id', $ownedOffering->id)->where('name', 'Quiz 1')->firstOrFail();
+        $assignment = AssessmentComponent::where('course_offering_id', $ownedOffering->id)->where('name', 'Assignment 1')->firstOrFail();
+        $this->assertSame('quiz', $quiz->component_type);
+        $this->assertSame('assignment', $assignment->component_type);
+
+        // 3. Teacher cannot create a quiz for another teacher's course
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->post('http://demo.test/admin/examinations/components', [
+                'course_offering_id' => $otherOffering->id,
+                'component_type' => 'quiz',
+                'name' => 'Unauthorized Quiz',
+                'max_marks' => 10,
+            ])
+            ->assertForbidden();
+
+        // 4. Teacher enters marks for active enrolled student on Quiz 1 & can delete Quiz before approval
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->post("http://demo.test/assessments/{$quiz->id}/marks", [
+                'marks' => [
+                    $student->id => 8.5,
+                ],
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(
+            8.5,
+            (float) AssessmentMark::where('assessment_component_id', $quiz->id)->where('student_id', $student->id)->value('marks_obtained')
+        );
+
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->delete("http://demo.test/admin/examinations/components/{$assignment->id}")
+            ->assertRedirect();
+
+        $this->assertNull(AssessmentComponent::find($assignment->id));
     }
 
     private function createAcademicClasses(int $creatorId): array
