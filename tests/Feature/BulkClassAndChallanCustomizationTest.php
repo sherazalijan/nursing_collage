@@ -1109,6 +1109,37 @@ class BulkClassAndChallanCustomizationTest extends TestCase
         $this->assertNull(AssessmentComponent::find($assignment->id));
     }
 
+    public function test_mobile_views_prevent_pinch_and_input_auto_zoom(): void
+    {
+        $college = $this->createCollege('Demo College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('College Admin', 'admin_demo', 'college_admin');
+        $teacher = $this->createTenantUser('Teacher Mobile', 'teacher_mobile', 'teacher');
+
+        $loginRes = $this->get('http://demo.test/login');
+        $loginRes->assertOk();
+        $loginRes->assertSee('maximum-scale=1.0, user-scalable=no', false);
+        $loginRes->assertSee('font-size: 16px !important', false);
+
+        $dashRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher, 'tenant')
+            ->get('http://demo.test/dashboard');
+        $dashRes->assertOk();
+        $dashRes->assertSee('maximum-scale=1.0, user-scalable=no', false);
+        $dashRes->assertSee('touch-action: manipulation', false);
+
+        $financeRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/finance');
+        $financeRes->assertOk();
+        $financeRes->assertSee('maximum-scale=1.0, user-scalable=no', false);
+
+        $platformLoginRes = $this->get('http://localhost/platform/login');
+        $platformLoginRes->assertOk();
+        $platformLoginRes->assertSee('maximum-scale=1.0, user-scalable=no', false);
+    }
+
     private function createAcademicClasses(int $creatorId): array
     {
         $department = Department::create([

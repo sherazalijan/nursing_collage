@@ -124,9 +124,10 @@ class DashboardController extends Controller
                 $refundExpression = '0';
             }
 
+            $balanceExpr = "(i.total_amount - COALESCE(p.gross_paid, 0) + {$refundExpression})";
             $outstanding = (float) $invoiceQuery
                 ->selectRaw(
-                    "COALESCE(SUM(GREATEST(i.total_amount - COALESCE(p.gross_paid, 0) + {$refundExpression}, 0)), 0) AS outstanding"
+                    "COALESCE(SUM(CASE WHEN {$balanceExpr} > 0 THEN {$balanceExpr} ELSE 0 END), 0) AS outstanding"
                 )
                 ->value('outstanding');
         }

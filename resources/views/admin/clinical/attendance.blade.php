@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clinical Attendance | NEXUS</title></head>
+<head><meta charset="UTF-8">@include('partials.mobile-lock')<title>Clinical Attendance | NEXUS</title></head>
 <body style="font-family:Arial;background:#f4f5f7;padding:25px">
 <main style="max-width:900px;margin:auto;background:white;padding:25px;border-radius:12px">
 <h1>Clinical shift attendance</h1>

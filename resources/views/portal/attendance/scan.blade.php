@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Attendance Check-in</title></head>
+<head><meta charset="UTF-8">@include('partials.mobile-lock')<title>Attendance Check-in</title></head>
 <body style="font-family:Arial;background:#f4f5f7;color:#20242b;padding:20px">
 <main style="max-width:500px;margin:50px auto;background:white;padding:30px;border-radius:14px">
 <h1>Attendance check-in</h1>

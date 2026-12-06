@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    @include('partials.mobile-lock')
     <title>My Leave Requests | NEXUS</title>
 </head>
 <body style="font-family:Arial;background:#f4f5f7;color:#20242b;margin:0">

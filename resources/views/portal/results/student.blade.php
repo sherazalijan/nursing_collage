@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    @include('partials.mobile-lock')
     <title>My Results | NEXUS</title>
     <style>
         body{margin:0;background:#f4f5f7;color:#20242b;font-family:Arial,sans-serif}

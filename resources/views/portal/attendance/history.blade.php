@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Attendance | NEXUS</title></head>
+<head><meta charset="UTF-8">@include('partials.mobile-lock')<title>My Attendance | NEXUS</title></head>
 <body style="font-family:Arial;background:#f4f5f7;color:#20242b;padding:20px">
 <main style="max-width:950px;margin:30px auto;background:white;padding:25px;border-radius:12px">
 <h1>My attendance history</h1>

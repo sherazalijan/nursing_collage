@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="UTF-8">@include('partials.mobile-lock')
 <title>Attendance | NEXUS</title>
 <style>
 body{font-family:Arial;background:#f4f5f7;color:#20242b;margin:0}

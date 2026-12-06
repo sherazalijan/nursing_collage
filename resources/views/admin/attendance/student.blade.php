@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+@include('partials.mobile-lock')
 <title>Student Attendance | NEXUS</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#1e293b;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
