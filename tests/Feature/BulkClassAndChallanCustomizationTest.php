@@ -10,6 +10,7 @@ use App\Models\BiometricPunchLog;
 use App\Models\Cohort;
 use App\Models\College;
 use App\Models\CollegeDomain;
+use App\Models\CourseOffering;
 use App\Models\Department;
 use App\Models\FeeHead;
 use App\Models\FeeInvoice;
@@ -22,7 +23,9 @@ use App\Models\StaffProfile;
 use App\Models\Student;
 use App\Models\StudentFeeAssignment;
 use App\Models\StudentIdentifier;
+use App\Models\Subject;
 use App\Models\SuperAdmin;
+use App\Models\TeacherAssignment;
 use App\Models\TenantDatabase;
 use App\Models\TenantUser;
 use App\Services\Tenancy\TenantConnectionManager;
@@ -835,6 +838,119 @@ class BulkClassAndChallanCustomizationTest extends TestCase
         $maryam = Student::whereHas('user', fn ($q) => $q->where('name', 'Maryam Noor'))->firstOrFail();
         $this->assertSame('2006-05-14', $maryam->date_of_birth?->toDateString());
         $this->assertSame('Tariq Noor', $maryam->father_name);
+    }
+
+    public function test_fast_multi_semester_subject_and_inline_teacher_assignment(): void
+    {
+        $college = $this->createCollege('Demo College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('College Admin', 'admin_demo', 'college_admin');
+        $teacher = $this->createTenantUser('Dr. Nadia', 'nadia.teacher', 'teacher');
+        [$classA] = $this->createAcademicClasses($admin->id);
+
+        $term1 = AcademicTerm::findOrFail($classA->academic_term_id);
+        $term2 = AcademicTerm::create([
+            'program_id' => $term1->program_id,
+            'academic_session_id' => $term1->academic_session_id,
+            'semester_number' => 2,
+            'status' => 'active',
+        ]);
+
+        // 1. Simplified UI removes old clunky manual offering/mapping forms
+        $page = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/academics');
+
+        $page->assertOk();
+        $page->assertSee('Create Subject & Add to 1 or Multiple Semesters');
+        $page->assertSee('Quick Assign Teacher');
+        $page->assertDontSee('Map Subject to Program Semester');
+        $page->assertDontSee('Create Course Offering');
+
+        // 2. Create 1 subject and add to BOTH Semester 1 & Semester 2 + assign teacher at once (no code needed!)
+        $quickRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/academics/quick-subject', [
+                'name' => 'Anatomy & Physiology',
+                'credit_hours' => 3,
+                'academic_term_ids' => [$term1->id, $term2->id],
+                'teacher_user_id' => $teacher->id,
+            ]);
+
+        $quickRes->assertRedirect(route('tenant.admin.academics.index'));
+        $quickRes->assertSessionHasNoErrors();
+
+        $subject = Subject::where('name', 'Anatomy & Physiology')->firstOrFail();
+        $this->assertSame('ANAT-101', $subject->code);
+
+        $offerings = CourseOffering::where('subject_id', $subject->id)->get();
+        $this->assertCount(2, $offerings);
+
+        foreach ($offerings as $offering) {
+            $this->assertTrue(
+                TeacherAssignment::where('course_offering_id', $offering->id)
+                    ->where('teacher_user_id', $teacher->id)
+                    ->exists()
+            );
+        }
+
+        // Auto-linked to Section A & B classes in Semester 1
+        $this->assertTrue(
+            DB::connection('tenant')
+                ->table('academic_class_offerings')
+                ->where('academic_class_id', $classA->id)
+                ->exists()
+        );
+
+        // 3. Create another subject in Semester 1 only without teacher, add Semester 2 later, then click inline Assign Teacher button
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/academics/quick-subject', [
+                'name' => 'Pharmacology',
+                'academic_term_ids' => [$term1->id],
+            ])
+            ->assertRedirect();
+
+        $pharma = Subject::where('name', 'Pharmacology')->firstOrFail();
+
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post("http://demo.test/admin/academics/subjects/{$pharma->id}/add-semesters", [
+                'academic_term_ids' => [$term2->id],
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(2, CourseOffering::where('subject_id', $pharma->id)->count());
+
+        $pharmaSem2Offering = CourseOffering::where('subject_id', $pharma->id)
+            ->where('academic_term_id', $term2->id)
+            ->firstOrFail();
+
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post("http://demo.test/admin/academics/offerings/{$pharmaSem2Offering->id}/quick-teacher", [
+                'teacher_user_id' => $teacher->id,
+            ])
+            ->assertRedirect();
+
+        $this->assertTrue(
+            TeacherAssignment::where('course_offering_id', $pharmaSem2Offering->id)
+                ->where('teacher_user_id', $teacher->id)
+                ->exists()
+        );
+
+        // 4. Inline remove teacher button works cleanly
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->delete("http://demo.test/admin/academics/offerings/{$pharmaSem2Offering->id}/teachers/{$teacher->id}")
+            ->assertRedirect();
+
+        $this->assertFalse(
+            TeacherAssignment::where('course_offering_id', $pharmaSem2Offering->id)
+                ->where('teacher_user_id', $teacher->id)
+                ->exists()
+        );
     }
 
     private function createAcademicClasses(int $creatorId): array

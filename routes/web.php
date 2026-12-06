@@ -268,6 +268,22 @@ Route::middleware([
         AcademicManagementController::class, 'offering',
     ])->name('offerings.store');
 
+    Route::post('/quick-subject', [
+        AcademicManagementController::class, 'quickSubject',
+    ])->name('quick-subject');
+
+    Route::post('/subjects/{subject}/add-semesters', [
+        AcademicManagementController::class, 'addSubjectSemesters',
+    ])->whereNumber('subject')->name('subjects.add-semesters');
+
+    Route::post('/offerings/{offering}/quick-teacher', [
+        AcademicManagementController::class, 'quickAssignTeacher',
+    ])->whereNumber('offering')->name('offerings.quick-teacher');
+
+    Route::delete('/offerings/{offering}/teachers/{teacher}', [
+        AcademicManagementController::class, 'removeOfferingTeacher',
+    ])->whereNumber('offering')->whereNumber('teacher')->name('offerings.remove-teacher');
+
     Route::post('/teachers/assign', [
         AcademicManagementController::class, 'assignTeacher',
     ])->name('teachers.assign');

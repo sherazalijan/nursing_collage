@@ -115,32 +115,28 @@
                         <div style="margin-bottom: 10px;">
                             @forelse($subject->teachers as $t)
                                 <div class="teacher-badge">
-                                    <span>{{ $t->name }} ({{ ucfirst(str_replace('_', ' ', $t->assignment_role)) }})</span>
+                                    <span>{{ $t->name }}</span>
                                     <form method="POST" action="{{ route('tenant.admin.academics.classes.subjects.remove-teacher', [$class->id, $subject->offering_id, $t->id]) }}" style="display:inline">
                                         @csrf @method('DELETE')
                                         <button type="submit" style="background:none;border:none;color:#dc2626;cursor:pointer;font-weight:bold;padding:0 2px" title="Remove teacher">×</button>
                                     </form>
                                 </div>
                             @empty
-                                <span class="muted" style="color: #ea580c; font-size: 12px;">⚠️ No teacher currently assigned to this class subject.</span>
+                                <span class="muted" style="color: #ea580c; font-size: 12px;">⚠️ No teacher assigned yet.</span>
                             @endforelse
                         </div>
 
-                        <!-- Add/Change Teacher form -->
+                        <!-- Simple 1-click Assign Teacher button -->
                         <form method="POST" action="{{ route('tenant.admin.academics.classes.subjects.assign-teacher', [$class->id, $subject->offering_id]) }}" style="display:flex; gap:8px; align-items:center;">
                             @csrf
+                            <input type="hidden" name="assignment_role" value="lead">
                             <select name="teacher_user_id" required style="font-size:12px; padding:6px 8px;">
-                                <option value="">+ Assign Teacher</option>
+                                <option value="">+ Select Teacher</option>
                                 @foreach($teachers as $teacher)
                                     <option value="{{ $teacher->id }}">{{ $teacher->name }}</option>
                                 @endforeach
                             </select>
-                            <select name="assignment_role" style="font-size:12px; padding:6px 8px; width:130px;">
-                                <option value="lead">Lead Teacher</option>
-                                <option value="co_teacher">Co-Teacher</option>
-                                <option value="practical_instructor">Practical / Lab</option>
-                            </select>
-                            <button class="btn sm green" type="submit">Save</button>
+                            <button class="btn sm green" type="submit">Assign</button>
                         </form>
                     </div>
 

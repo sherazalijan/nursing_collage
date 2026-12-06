@@ -30,9 +30,12 @@ class AcademicManagementController extends Controller
             'programs' => Program::with('department')->orderBy('name')->get(),
             'sessions' => AcademicSession::orderByDesc('starts_on')->get(),
             'cohorts' => Cohort::with('program')->orderByDesc('starting_year')->get(),
-            'subjects' => Subject::orderBy('name')->get(),
+            'subjects' => Subject::with(['offerings.term.program', 'offerings.term.session'])
+                ->orderBy('name')->get(),
             'terms' => AcademicTerm::with(['program', 'session'])
-                ->orderByDesc('created_at')->get(),
+                ->orderBy('program_id')
+                ->orderBy('semester_number')
+                ->get(),
             'classes' => AcademicClass::with(['program', 'cohort', 'term', 'classTeacher'])
                 ->withCount(['memberships' => fn ($q) => $q->where('status', 'active')])
                 ->orderBy('class_code')->get(),
@@ -135,21 +138,140 @@ class AcademicManagementController extends Controller
     public function subject(Request $request)
     {
         $data = $request->validate([
-            'code' => ['required', 'string', 'max:30', 'unique:tenant.subjects,code'],
+            'code' => ['nullable', 'string', 'max:30', 'unique:tenant.subjects,code'],
             'name' => ['required', 'string', 'max:190'],
             'description' => ['nullable', 'string', 'max:2000'],
-            'credit_hours' => ['required', 'numeric', 'min:0', 'max:99.99'],
+            'credit_hours' => ['nullable', 'numeric', 'min:0', 'max:99.99'],
             'theory_hours' => ['nullable', 'numeric', 'min:0', 'max:9999'],
             'practical_hours' => ['nullable', 'numeric', 'min:0', 'max:9999'],
             'clinical_hours' => ['nullable', 'numeric', 'min:0', 'max:9999'],
-            'delivery_type' => ['required', 'in:theory,practical,clinical,mixed'],
+            'delivery_type' => ['nullable', 'in:theory,practical,clinical,mixed'],
         ]);
 
-        $data['code'] = strtoupper(trim($data['code']));
+        $code = ! empty($data['code'])
+            ? strtoupper(trim($data['code']))
+            : $this->generateSubjectCode($data['name']);
 
-        Subject::create($data);
+        Subject::create([
+            'code' => $code,
+            'name' => trim($data['name']),
+            'description' => $data['description'] ?? null,
+            'credit_hours' => $data['credit_hours'] ?? 3,
+            'theory_hours' => $data['theory_hours'] ?? ($data['credit_hours'] ?? 3),
+            'practical_hours' => $data['practical_hours'] ?? 0,
+            'clinical_hours' => $data['clinical_hours'] ?? 0,
+            'delivery_type' => $data['delivery_type'] ?? 'theory',
+        ]);
 
         return $this->success('Subject created.');
+    }
+
+    /**
+     * 1-Step Subject creation & assignment to 1 or multiple Semesters + optional Teacher.
+     */
+    public function quickSubject(Request $request)
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:190'],
+            'code' => ['nullable', 'string', 'max:30'],
+            'credit_hours' => ['nullable', 'numeric', 'min:0', 'max:99.99'],
+            'delivery_type' => ['nullable', 'in:theory,practical,clinical,mixed'],
+            'academic_term_ids' => ['required', 'array', 'min:1'],
+            'academic_term_ids.*' => ['integer', 'exists:tenant.academic_terms,id'],
+            'teacher_user_id' => ['nullable', 'integer', 'exists:tenant.users,id'],
+        ]);
+
+        $teacherId = $this->resolveValidTeacherId($data['teacher_user_id'] ?? null);
+        $linkedCount = 0;
+
+        DB::connection('tenant')->transaction(function () use ($data, $teacherId, &$linkedCount) {
+            $name = trim($data['name']);
+            $requestedCode = ! empty($data['code']) ? strtoupper(trim($data['code'])) : null;
+
+            $subject = $requestedCode
+                ? Subject::where('code', $requestedCode)->first()
+                : Subject::whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->first();
+
+            if (! $subject) {
+                $subject = Subject::create([
+                    'code' => $requestedCode ?: $this->generateSubjectCode($name),
+                    'name' => $name,
+                    'credit_hours' => $data['credit_hours'] ?? 3,
+                    'theory_hours' => $data['credit_hours'] ?? 3,
+                    'practical_hours' => 0,
+                    'clinical_hours' => 0,
+                    'delivery_type' => $data['delivery_type'] ?? 'theory',
+                ]);
+            }
+
+            $linkedCount = $this->linkSubjectToTermsAndTeacher(
+                $subject,
+                $data['academic_term_ids'],
+                $teacherId
+            );
+        });
+
+        return $this->success("Subject saved and added to {$linkedCount} semester(s).");
+    }
+
+    /**
+     * Attach an existing subject to one or more additional semesters (plus optional teacher).
+     */
+    public function addSubjectSemesters(Request $request, Subject $subject)
+    {
+        $data = $request->validate([
+            'academic_term_ids' => ['required', 'array', 'min:1'],
+            'academic_term_ids.*' => ['integer', 'exists:tenant.academic_terms,id'],
+            'teacher_user_id' => ['nullable', 'integer', 'exists:tenant.users,id'],
+        ]);
+
+        $teacherId = $this->resolveValidTeacherId($data['teacher_user_id'] ?? null);
+
+        $linkedCount = DB::connection('tenant')->transaction(fn () => $this->linkSubjectToTermsAndTeacher(
+            $subject,
+            $data['academic_term_ids'],
+            $teacherId
+        ));
+
+        return $this->success("{$subject->name} added to {$linkedCount} semester(s).");
+    }
+
+    /**
+     * Fast inline 1-click teacher assignment button on a course offering row.
+     */
+    public function quickAssignTeacher(Request $request, CourseOffering $offering)
+    {
+        $data = $request->validate([
+            'teacher_user_id' => ['required', 'integer', 'exists:tenant.users,id'],
+        ]);
+
+        $teacherId = $this->resolveValidTeacherId((int) $data['teacher_user_id'], required: true);
+
+        DB::connection('tenant')->transaction(function () use ($offering, $teacherId) {
+            TeacherAssignment::updateOrCreate(
+                [
+                    'course_offering_id' => $offering->id,
+                    'teacher_user_id' => $teacherId,
+                ],
+                [
+                    'assignment_role' => 'lead',
+                    'assigned_by' => auth('tenant')->id(),
+                ]
+            );
+
+            $this->attachOfferingToTermClasses($offering);
+        });
+
+        return $this->success('Teacher assigned.');
+    }
+
+    public function removeOfferingTeacher(CourseOffering $offering, TenantUser $teacher)
+    {
+        TeacherAssignment::where('course_offering_id', $offering->id)
+            ->where('teacher_user_id', $teacher->id)
+            ->delete();
+
+        return $this->success('Teacher removed from subject.');
     }
 
     public function mapSubject(Request $request)
@@ -169,16 +291,13 @@ class AcademicManagementController extends Controller
             ]);
         }
 
-        $program->subjects()->syncWithoutDetaching([
-            $data['subject_id'] => [
-                'semester_number' => $data['semester_number'],
-                'is_required' => $data['is_required'] ?? true,
-            ],
-        ]);
-
-        $program->subjects()->updateExistingPivot($data['subject_id'], [
+        DB::connection('tenant')->table('program_subjects')->insertOrIgnore([
+            'program_id' => $program->id,
+            'subject_id' => $data['subject_id'],
             'semester_number' => $data['semester_number'],
             'is_required' => $data['is_required'] ?? true,
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
 
         return $this->success('Subject assigned to program semester.');
@@ -204,10 +323,18 @@ class AcademicManagementController extends Controller
             ]);
         }
 
-        AcademicTerm::create([
-            ...$data,
-            'status' => 'planned',
-        ]);
+        AcademicTerm::firstOrCreate(
+            [
+                'program_id' => $data['program_id'],
+                'academic_session_id' => $data['academic_session_id'],
+                'semester_number' => $data['semester_number'],
+            ],
+            [
+                'starts_on' => $data['starts_on'] ?? now()->toDateString(),
+                'ends_on' => $data['ends_on'] ?? now()->addMonths(6)->toDateString(),
+                'status' => 'active',
+            ]
+        );
 
         return $this->success('Academic semester created.');
     }
@@ -216,7 +343,7 @@ class AcademicManagementController extends Controller
     {
         $data = $request->validate([
             'offering_code' => [
-                'required', 'string', 'max:60',
+                'nullable', 'string', 'max:60',
                 'unique:tenant.course_offerings,offering_code',
             ],
             'academic_term_id' => [
@@ -224,26 +351,12 @@ class AcademicManagementController extends Controller
             ],
             'subject_id' => ['required', 'exists:tenant.subjects,id'],
             'cohort_id' => ['nullable', 'exists:tenant.cohorts,id'],
-            'section' => ['required', 'string', 'max:30'],
+            'section' => ['nullable', 'string', 'max:30'],
             'capacity' => ['nullable', 'integer', 'min:1', 'max:10000'],
         ]);
 
-        $term = AcademicTerm::with('program')->findOrFail(
-            $data['academic_term_id']
-        );
-
-        $subjectAssigned = DB::connection('tenant')
-            ->table('program_subjects')
-            ->where('program_id', $term->program_id)
-            ->where('subject_id', $data['subject_id'])
-            ->where('semester_number', $term->semester_number)
-            ->exists();
-
-        if (! $subjectAssigned) {
-            throw ValidationException::withMessages([
-                'subject_id' => 'This subject is not assigned to this program and semester.',
-            ]);
-        }
+        $term = AcademicTerm::with('program')->findOrFail($data['academic_term_id']);
+        $subject = Subject::findOrFail($data['subject_id']);
 
         if (! empty($data['cohort_id'])) {
             $cohort = Cohort::findOrFail($data['cohort_id']);
@@ -255,12 +368,31 @@ class AcademicManagementController extends Controller
             }
         }
 
-        $data['offering_code'] = strtoupper(trim($data['offering_code']));
-
-        CourseOffering::create([
-            ...$data,
-            'status' => 'planned',
+        DB::connection('tenant')->table('program_subjects')->insertOrIgnore([
+            'program_id' => $term->program_id,
+            'subject_id' => $subject->id,
+            'semester_number' => $term->semester_number,
+            'is_required' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
+
+        $section = strtoupper(trim((string) ($data['section'] ?: 'A')));
+        $offeringCode = ! empty($data['offering_code'])
+            ? strtoupper(trim($data['offering_code']))
+            : $this->generateOfferingCode($term, $subject, $section);
+
+        $offering = CourseOffering::create([
+            'offering_code' => $offeringCode,
+            'academic_term_id' => $term->id,
+            'subject_id' => $subject->id,
+            'cohort_id' => $data['cohort_id'] ?? null,
+            'section' => $section,
+            'capacity' => $data['capacity'] ?? null,
+            'status' => 'active',
+        ]);
+
+        $this->attachOfferingToTermClasses($offering);
 
         return $this->success('Course offering created.');
     }
@@ -272,12 +404,107 @@ class AcademicManagementController extends Controller
                 'required', 'exists:tenant.course_offerings,id',
             ],
             'teacher_user_id' => ['required', 'exists:tenant.users,id'],
-            'assignment_role' => ['required', 'in:lead,assistant,clinical'],
+            'assignment_role' => ['nullable', 'in:lead,assistant,clinical'],
         ]);
 
-        $teacher = TenantUser::whereKey($data['teacher_user_id'])
-            ->whereHas('roles', fn ($query) => $query->whereIn('slug', ['teacher', 'clinical_instructor'])
-            )->first();
+        $teacherId = $this->resolveValidTeacherId((int) $data['teacher_user_id'], required: true);
+
+        TeacherAssignment::updateOrCreate(
+            [
+                'course_offering_id' => $data['course_offering_id'],
+                'teacher_user_id' => $teacherId,
+            ],
+            [
+                'assignment_role' => $data['assignment_role'] ?? 'lead',
+                'assigned_by' => auth('tenant')->id(),
+            ]
+        );
+
+        return $this->success('Teacher assigned to course.');
+    }
+
+    private function linkSubjectToTermsAndTeacher(Subject $subject, array $termIds, ?int $teacherId): int
+    {
+        $terms = AcademicTerm::with('program')->whereIn('id', $termIds)->get();
+        $linkedCount = 0;
+
+        foreach ($terms as $term) {
+            DB::connection('tenant')->table('program_subjects')->insertOrIgnore([
+                'program_id' => $term->program_id,
+                'subject_id' => $subject->id,
+                'semester_number' => $term->semester_number,
+                'is_required' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $offering = CourseOffering::where('academic_term_id', $term->id)
+                ->where('subject_id', $subject->id)
+                ->first();
+
+            if (! $offering) {
+                $offering = CourseOffering::create([
+                    'offering_code' => $this->generateOfferingCode($term, $subject, 'A'),
+                    'academic_term_id' => $term->id,
+                    'subject_id' => $subject->id,
+                    'section' => 'A',
+                    'status' => 'active',
+                ]);
+            }
+
+            $this->attachOfferingToTermClasses($offering);
+
+            if ($teacherId) {
+                TeacherAssignment::updateOrCreate(
+                    [
+                        'course_offering_id' => $offering->id,
+                        'teacher_user_id' => $teacherId,
+                    ],
+                    [
+                        'assignment_role' => 'lead',
+                        'assigned_by' => auth('tenant')->id(),
+                    ]
+                );
+            }
+
+            $linkedCount++;
+        }
+
+        return $linkedCount;
+    }
+
+    private function attachOfferingToTermClasses(CourseOffering $offering): void
+    {
+        $classIds = AcademicClass::where('academic_term_id', $offering->academic_term_id)
+            ->where('status', 'active')
+            ->pluck('id');
+
+        foreach ($classIds as $classId) {
+            DB::connection('tenant')->table('academic_class_offerings')->insertOrIgnore([
+                'academic_class_id' => $classId,
+                'course_offering_id' => $offering->id,
+                'assigned_by' => auth('tenant')->id(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+    }
+
+    private function resolveValidTeacherId(?int $teacherUserId, bool $required = false): ?int
+    {
+        if (! $teacherUserId) {
+            if ($required) {
+                throw ValidationException::withMessages([
+                    'teacher_user_id' => 'Select an active teacher or clinical instructor.',
+                ]);
+            }
+
+            return null;
+        }
+
+        $teacher = TenantUser::whereKey($teacherUserId)
+            ->whereHas('roles', fn ($query) => $query->whereIn('slug', ['teacher', 'clinical_instructor']))
+            ->first();
 
         if (! $teacher) {
             throw ValidationException::withMessages([
@@ -285,18 +512,35 @@ class AcademicManagementController extends Controller
             ]);
         }
 
-        TeacherAssignment::updateOrCreate(
-            [
-                'course_offering_id' => $data['course_offering_id'],
-                'teacher_user_id' => $teacher->id,
-            ],
-            [
-                'assignment_role' => $data['assignment_role'],
-                'assigned_by' => auth('tenant')->id(),
-            ]
-        );
+        return $teacher->id;
+    }
 
-        return $this->success('Teacher assigned to course.');
+    private function generateSubjectCode(string $name): string
+    {
+        $letters = strtoupper(preg_replace('/[^a-zA-Z]/', '', $name));
+        $prefix = substr($letters ?: 'SUBJ', 0, 4);
+        $seq = 101;
+
+        while (Subject::where('code', "{$prefix}-{$seq}")->exists()) {
+            $seq++;
+        }
+
+        return "{$prefix}-{$seq}";
+    }
+
+    private function generateOfferingCode(AcademicTerm $term, Subject $subject, string $section): string
+    {
+        $prog = strtoupper($term->program?->code ?: 'PRG');
+        $base = "{$prog}-S{$term->semester_number}-{$subject->code}-{$section}";
+        $candidate = $base;
+        $suffix = 2;
+
+        while (CourseOffering::where('offering_code', $candidate)->exists()) {
+            $candidate = "{$base}-{$suffix}";
+            $suffix++;
+        }
+
+        return $candidate;
     }
 
     public function enrollStudent(Request $request)
