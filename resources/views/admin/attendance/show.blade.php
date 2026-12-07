@@ -181,7 +181,7 @@
     </script>
 
     @if($attendanceSession->status === 'open')
-    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
+    <script src="{{ asset('vendor/qrcode.min.js') }}"></script>
     <script>
         (function () {
             const csrf = document.querySelector('meta[name="csrf-token"]').content;
