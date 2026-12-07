@@ -1140,6 +1140,36 @@ class BulkClassAndChallanCustomizationTest extends TestCase
         $platformLoginRes->assertSee('maximum-scale=1.0, user-scalable=no', false);
     }
 
+    public function test_pagination_uses_compact_buttons_without_giant_tailwind_svg_arrows(): void
+    {
+        $college = $this->createCollege('Demo College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('College Admin', 'admin_demo', 'college_admin');
+
+        for ($i = 1; $i <= 26; $i++) {
+            $this->createTenantUser("Student {$i}", "student_{$i}", 'student');
+        }
+
+        $page1 = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/users');
+
+        $page1->assertOk();
+        $page1->assertSee('nx-pag');
+        $page1->assertSee('Next →');
+        $page1->assertSee('Showing');
+        $page1->assertDontSee('w-5 h-5');
+
+        $page2 = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/users?page=2');
+
+        $page2->assertOk();
+        $page2->assertSee('← Prev');
+        $page2->assertDontSee('w-5 h-5');
+    }
+
     private function createAcademicClasses(int $creatorId): array
     {
         $department = Department::create([
