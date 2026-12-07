@@ -8,6 +8,8 @@ use App\Models\AcademicSession;
 use App\Models\AcademicTerm;
 use App\Models\AssessmentComponent;
 use App\Models\AssessmentMark;
+use App\Models\AttendanceRecord;
+use App\Models\AttendanceSession;
 use App\Models\BiometricPunchLog;
 use App\Models\Cohort;
 use App\Models\College;
@@ -21,6 +23,7 @@ use App\Models\FeeStructure;
 use App\Models\FinanceChallanSetting;
 use App\Models\Program;
 use App\Models\Role;
+use App\Models\StaffAttendance;
 use App\Models\StaffProfile;
 use App\Models\Student;
 use App\Models\StudentEnrollment;
@@ -1168,6 +1171,149 @@ class BulkClassAndChallanCustomizationTest extends TestCase
         $page2->assertOk();
         $page2->assertSee('← Prev');
         $page2->assertDontSee('w-5 h-5');
+    }
+
+    public function test_student_and_faculty_attendance_pa_switches_qr_and_biometric(): void
+    {
+        $college = $this->createCollege('Demo College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('College Admin', 'admin_demo', 'college_admin');
+        $teacher1 = $this->createTenantUser('Dr. Nadia', 'nadia.teacher', 'teacher');
+        $teacher2 = $this->createTenantUser('Prof. Tariq', 'tariq.teacher', 'teacher');
+        [$classA] = $this->createAcademicClasses($admin->id);
+
+        $subject = Subject::create([
+            'code' => 'ANAT-101',
+            'name' => 'Anatomy I',
+            'credit_hours' => 3,
+            'delivery_type' => 'theory',
+        ]);
+        $offering = CourseOffering::create([
+            'offering_code' => 'BSN-S1-ANAT-A',
+            'academic_term_id' => $classA->academic_term_id,
+            'subject_id' => $subject->id,
+            'section' => 'A',
+            'status' => 'active',
+        ]);
+        TeacherAssignment::create([
+            'course_offering_id' => $offering->id,
+            'teacher_user_id' => $teacher1->id,
+            'assignment_role' => 'lead',
+            'assigned_by' => $admin->id,
+        ]);
+
+        $stuUser1 = $this->createTenantUser('Ayesha Khan', 'bsn-2026-001', 'student');
+        $stu1 = Student::create([
+            'user_id' => $stuUser1->id,
+            'program_id' => $classA->program_id,
+            'cohort_id' => $classA->cohort_id,
+            'academic_status' => 'active',
+            'admission_date' => now()->toDateString(),
+        ]);
+        StudentEnrollment::create([
+            'student_id' => $stu1->id,
+            'academic_term_id' => $classA->academic_term_id,
+            'enrolled_at' => now()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        $stuUser2 = $this->createTenantUser('Bilal Ahmed', 'bsn-2026-002', 'student');
+        $stu2 = Student::create([
+            'user_id' => $stuUser2->id,
+            'program_id' => $classA->program_id,
+            'cohort_id' => $classA->cohort_id,
+            'academic_status' => 'active',
+            'admission_date' => now()->toDateString(),
+        ]);
+        StudentEnrollment::create([
+            'student_id' => $stu2->id,
+            'academic_term_id' => $classA->academic_term_id,
+            'enrolled_at' => now()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        // 1. Teacher opens Attendance in 1 click (only Subject required) and lands straight on P/A switch + QR view
+        $startRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher1, 'tenant')
+            ->post('http://demo.test/attendance/sessions', [
+                'course_offering_id' => $offering->id,
+                'attendance_date' => now()->toDateString(),
+            ]);
+
+        $session = AttendanceSession::latest('id')->firstOrFail();
+        $startRes->assertRedirect("http://demo.test/attendance/sessions/{$session->id}");
+
+        $showRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher1, 'tenant')
+            ->get("http://demo.test/attendance/sessions/{$session->id}");
+
+        $showRes->assertOk();
+        $showRes->assertSee('Manual Roll Call (P / A Switch)');
+        $showRes->assertSee('Student QR Code Check-in');
+        $showRes->assertSee('Ayesha Khan');
+        $showRes->assertSee('Bilal Ahmed');
+
+        // 2. Teacher submits P / A records for active enrolled students
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher1, 'tenant')
+            ->post("http://demo.test/attendance/sessions/{$session->id}/manual", [
+                'records' => [
+                    $stu1->id => 'present',
+                    $stu2->id => 'absent',
+                ],
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('present', AttendanceRecord::where('attendance_session_id', $session->id)->where('student_id', $stu1->id)->value('status'));
+        $this->assertSame('absent', AttendanceRecord::where('attendance_session_id', $session->id)->where('student_id', $stu2->id)->value('status'));
+
+        // 3. Rotating QR code works cleanly
+        $qrRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher1, 'tenant')
+            ->postJson("http://demo.test/attendance/sessions/{$session->id}/qr");
+        $qrRes->assertOk()->assertJsonStructure(['scan_url', 'valid_for_seconds']);
+
+        // 4. Faculty / Staff Attendance (Manual P/A switches + Biometric shortcut)
+        $staff1 = StaffProfile::create([
+            'user_id' => $teacher1->id,
+            'employee_number' => 'FAC-001',
+            'designation' => 'Lecturer',
+            'employment_type' => 'full_time',
+            'status' => 'active',
+        ]);
+        $staff2 = StaffProfile::create([
+            'user_id' => $teacher2->id,
+            'employee_number' => 'FAC-002',
+            'designation' => 'Professor',
+            'employment_type' => 'full_time',
+            'status' => 'active',
+        ]);
+
+        $hrRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/hr');
+        $hrRes->assertOk();
+        $hrRes->assertSee('Faculty & Staff Attendance (Manual P/A & Biometric)');
+        $hrRes->assertSee('Dr. Nadia');
+        $hrRes->assertSee('Prof. Tariq');
+        $hrRes->assertSee('Biometric Machine');
+
+        $today = now()->toDateString();
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/hr/attendance/bulk', [
+                'attendance_date' => $today,
+                'shift' => 'day',
+                'records' => [
+                    $staff1->id => 'present',
+                    $staff2->id => 'absent',
+                ],
+            ])
+            ->assertRedirect("http://demo.test/admin/hr?date={$today}");
+
+        $this->assertSame('present', StaffAttendance::where('staff_profile_id', $staff1->id)->whereDate('attendance_date', $today)->value('status'));
+        $this->assertSame('absent', StaffAttendance::where('staff_profile_id', $staff2->id)->whereDate('attendance_date', $today)->value('status'));
     }
 
     private function createAcademicClasses(int $creatorId): array

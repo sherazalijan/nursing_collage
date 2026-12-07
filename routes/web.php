@@ -529,6 +529,11 @@ Route::middleware([
         'recordAttendance',
     ])->name('attendance.store');
 
+    Route::post('/attendance/bulk', [
+        StaffManagementController::class,
+        'recordBulkAttendance',
+    ])->name('attendance.bulk');
+
     Route::post('/leave/{leaveRequest}/review', [
         StaffManagementController::class,
         'reviewLeave',

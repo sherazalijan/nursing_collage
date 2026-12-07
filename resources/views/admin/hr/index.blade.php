@@ -1,152 +1,240 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    @include('partials.mobile-lock')
-    <title>HR Management | NEXUS</title>
-    <style>
-        *{box-sizing:border-box}body{margin:0;background:#f4f5f7;color:#20242b;font-family:Arial,sans-serif}
-        header{background:#20242b;color:white;padding:20px 5%}main{max-width:1200px;margin:30px auto;padding:0 20px}
-        .card{background:white;border:1px solid #e5e7eb;border-radius:12px;padding:22px;margin-bottom:22px}
-        .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
-        label{display:block;font-weight:600;font-size:13px;margin-bottom:6px}
-        input,select,textarea{width:100%;padding:11px;border:1px solid #d1d5db;border-radius:7px}
-        button{padding:10px 15px;background:#20242b;color:white;border:0;border-radius:7px;cursor:pointer}
-        table{width:100%;border-collapse:collapse;font-size:13px}
-        th,td{text-align:left;padding:11px;border-bottom:1px solid #eee;vertical-align:top}
-        .scroll{overflow-x:auto}.notice{background:#eef8f0;padding:12px;border-radius:8px;margin:15px 0}
-        .muted{color:#697386;font-size:13px}.error{color:#b42318}
-        @media(max-width:700px){.grid{grid-template-columns:1fr}}
-    </style>
-</head>
-<body>
-<header><strong>NEXUS — Human Resources</strong> &nbsp; <a href="{{ route('tenant.dashboard') }}" style="color:white">Dashboard</a> &nbsp; | &nbsp; <a href="{{ route('tenant.hr.payroll') }}" style="color:white">Payroll Management</a></header>
-<main>
-    <h1>HR and Staff Management</h1>
-    <p class="muted">Staff records, attendance, leave approvals and payroll.</p>
+@extends('layouts.tenant')
+
+@section('title', 'Faculty & Staff Attendance + HR | ' . ($college->name ?? 'NEXUS'))
+@section('crumb', 'HR & Faculty Attendance')
+
+@push('styles')
+<style>
+    .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+    .top h1{font-size:22px;font-weight:800;margin:0 0 4px}
+    .muted{color:var(--muted);font-size:13px}
+    .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:12px}
+    label{display:block;font-size:11.5px;font-weight:700;color:#475569;text-transform:uppercase;margin-bottom:5px}
+    input,select,textarea{width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:7px;font-size:13px;background:#fff;box-sizing:border-box}
+    .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;margin-bottom:12px}
+    .stat-row{display:flex;gap:8px;flex-wrap:wrap}
+    .stat-pill{padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;background:#f1f5f9;color:#334155}
+    .stat-pill.p{background:#dcfce7;color:#166534}
+    .stat-pill.a{background:#fee2e2;color:#991b1b}
+    .stat-pill.l{background:#fef3c7;color:#92400e}
+    .bio-badge{display:inline-flex;align-items:center;gap:4px;background:#e8f7ef;color:#12643e;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700}
+    .man-badge{display:inline-flex;align-items:center;gap:4px;background:#eff6ff;color:#1d4ed8;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700}
+</style>
+@endpush
+
+@section('content')
+    <div class="top">
+        <div>
+            <h1>Faculty &amp; Staff Attendance (Manual P/A &amp; Biometric)</h1>
+            <div class="muted">Mark faculty attendance in one tap using P / A switches, or sync automatically from your biometric fingerprint/face machine.</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <form method="POST" action="{{ route('tenant.hr.biometric.sync') }}" style="margin:0;">
+                @csrf
+                <button class="btn green sm" type="submit">⚡ Sync Biometric Punches</button>
+            </form>
+            <a href="{{ route('tenant.hr.biometric') }}" class="btn sm">📟 Biometric Machine ({{ $biometricDevicesCount ?? 0 }})</a>
+            <a href="{{ route('tenant.hr.payroll') }}" class="btn gray sm">💵 Payroll</a>
+        </div>
+    </div>
 
     @if(session('status'))<div class="notice">{{ session('status') }}</div>@endif
-    @if($errors->any())<div class="notice error">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
+    @if($errors->any())
+        <div class="notice err">@foreach($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>
+    @endif
 
-    <section class="card">
-        <h2>Create staff profile</h2>
-        <form method="POST" action="{{ route('tenant.hr.profiles.store') }}">
-            @csrf
-            <div class="grid">
-                <div><label>Staff user account</label><select name="user_id" required>
-                    <option value="">Select employee</option>
-                    @foreach($users as $user)
-                        <option value="{{ $user->id }}">{{ $user->name }} — {{ $user->username }}</option>
-                    @endforeach
-                </select></div>
-                <div><label>Employee number</label><input name="employee_number" required></div>
-                <div><label>Department</label><select name="department_id">
-                    <option value="">Unassigned</option>
-                    @foreach($departments as $department)
-                        <option value="{{ $department->id }}">{{ $department->name }}</option>
-                    @endforeach
-                </select></div>
-                <div><label>Designation</label><input name="designation" placeholder="Senior Lecturer"></div>
-                <div><label>Highest qualification</label><input name="highest_qualification" placeholder="MS Nursing"></div>
-                <div><label>Employment type</label><select name="employment_type">
-                    <option value="full_time">Full time</option><option value="part_time">Part time</option>
-                    <option value="contract">Contract</option><option value="visiting">Visiting</option>
-                </select></div>
-                <div><label>Joining date</label><input type="date" name="joining_date"></div>
-                <div><label>Emergency contact</label><input name="emergency_contact"></div>
-                <div><label>Basic salary</label><input type="number" step="0.01" min="0" name="basic_salary" placeholder="0.00"></div>
-                <div><label>Monthly allowances</label><input type="number" step="0.01" min="0" name="allowances" placeholder="0.00"></div>
-                <div><label>Fixed deductions</label><input type="number" step="0.01" min="0" name="deductions" placeholder="0.00"></div>
+    <!-- FACULTY DAILY ATTENDANCE: MANUAL P/A SWITCHES + BIOMETRIC STATUS -->
+    <section class="card" style="border-left:4px solid #2563eb;">
+        <div class="toolbar">
+            <div>
+                <h2 style="margin:0 0 4px;font-size:17px;">Faculty Daily Attendance — {{ \Carbon\Carbon::parse($selectedDate ?? today())->format('d M Y') }}</h2>
+                <div class="stat-row">
+                    <span class="stat-pill">Active Faculty: {{ ($activeStaff ?? $staff)->count() }}</span>
+                    <span class="stat-pill p">Present: <span id="facCntP">0</span></span>
+                    <span class="stat-pill a">Absent: <span id="facCntA">0</span></span>
+                    <span class="stat-pill l">Late: <span id="facCntL">0</span></span>
+                </div>
             </div>
-            <p><button>Create staff profile</button></p>
-        </form>
-    </section>
-
-    <section class="card">
-        <h2>Staff directory ({{ $staff->count() }})</h2>
-        <div class="scroll"><table>
-            <tr><th>Employee ID</th><th>Name</th><th>Designation</th><th>Department</th><th>Employment</th><th>Basic Salary</th><th>Status</th></tr>
-            @forelse($staff as $person)
-                <tr>
-                    <td>{{ $person->employee_number }}</td>
-                    <td>{{ $person->user->name }}</td>
-                    <td>{{ $person->designation ?? '—' }}</td>
-                    <td>{{ $person->department?->name ?? '—' }}</td>
-                    <td>{{ str_replace('_',' ',$person->employment_type) }}</td>
-                    <td>{{ number_format((float) ($person->basic_salary ?? 0), 2) }}</td>
-                    <td>{{ ucfirst($person->status) }}</td>
-                </tr>
-            @empty
-                <tr><td colspan="7">No staff profiles created yet.</td></tr>
-            @endforelse
-        </table></div>
-    </section>
-
-    <section class="card">
-        <h2>Record daily attendance</h2>
-        <form method="POST" action="{{ route('tenant.hr.attendance.store') }}">
-            @csrf
-            <div class="grid">
-                <div><label>Staff member</label><select name="staff_profile_id" required>
-                    @foreach($staff as $person)
-                        <option value="{{ $person->id }}">{{ $person->user->name }} — {{ $person->employee_number }}</option>
-                    @endforeach
-                </select></div>
-                <div><label>Date</label><input type="date" name="attendance_date" value="{{ date('Y-m-d') }}" required></div>
-                <div><label>Shift</label><select name="shift"><option value="day">Day</option><option value="evening">Evening</option><option value="night">Night</option></select></div>
-                <div><label>Status</label><select name="status">
-                    <option value="present">Present</option><option value="absent">Absent</option>
-                    <option value="late">Late</option><option value="half_day">Half day</option>
-                    <option value="leave">Leave</option><option value="holiday">Holiday</option>
-                </select></div>
-                <div><label>Check-in</label><input type="time" name="check_in"></div>
-                <div><label>Check-out</label><input type="time" name="check_out"></div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <form method="GET" action="{{ route('tenant.hr.index') }}" style="display:flex;gap:6px;align-items:center;margin:0;">
+                    <input type="date" name="date" value="{{ $selectedDate ?? date('Y-m-d') }}" style="width:auto;padding:7px 10px;" onchange="this.form.submit()">
+                </form>
+                @if(($activeStaff ?? $staff)->isNotEmpty())
+                    <button type="button" class="btn green sm" onclick="markAllStaff('present')">All P (Present)</button>
+                    <button type="button" class="btn red sm" onclick="markAllStaff('absent')">All A (Absent)</button>
+                @endif
             </div>
-            <p><label>Remarks</label><textarea name="remarks" rows="2"></textarea></p>
-            <button>Save attendance</button>
-        </form>
+        </div>
+
+        @if(($activeStaff ?? $staff)->isEmpty())
+            <div class="notice warn" style="margin:0;">
+                No staff/faculty profiles added yet. Open <strong>+ Add Faculty / Staff Profile</strong> below to add your teachers.
+            </div>
+        @else
+            <form method="POST" action="{{ route('tenant.hr.attendance.bulk') }}">
+                @csrf
+                <input type="hidden" name="attendance_date" value="{{ $selectedDate ?? date('Y-m-d') }}">
+                <input type="hidden" name="shift" value="day">
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Faculty / Staff Name</th>
+                                <th>Designation</th>
+                                <th>Source / Machine Punch</th>
+                                <th>P / A Switch</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach(($activeStaff ?? $staff) as $index => $person)
+                                @php
+                                    $rec = ($todayAttendanceByStaff ?? collect())->get($person->id);
+                                    $st = $rec?->status ?? 'present';
+                                @endphp
+                                <tr>
+                                    <td style="color:var(--muted);font-size:12px;">{{ $index + 1 }}</td>
+                                    <td>
+                                        <strong>{{ $person->user->name }}</strong>
+                                        <div style="font-size:11.5px;color:var(--muted);">Emp #{{ $person->employee_number }}</div>
+                                    </td>
+                                    <td>{{ $person->designation ?? 'Faculty' }}</td>
+                                    <td>
+                                        @if($rec?->recorded_via === 'biometric')
+                                            <span class="bio-badge">📟 Biometric {{ $rec->check_in ? substr($rec->check_in, 0, 5) : '' }}</span>
+                                        @elseif($rec)
+                                            <span class="man-badge">✏️ Manual {{ $rec->check_in ? substr($rec->check_in, 0, 5) : '' }}</span>
+                                        @else
+                                            <span style="color:var(--muted);font-size:12px;">Not marked yet</span>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        <input type="hidden" name="records[{{ $person->id }}]" id="facVal{{ $person->id }}" class="fac-val" value="{{ $st }}">
+                                        <div class="pa-group" data-staff="{{ $person->id }}">
+                                            <button type="button" class="pa-btn {{ $st === 'present' ? 'is-present' : '' }}" data-status="present" onclick="setStaffStatus({{ $person->id }}, 'present')">P</button>
+                                            <button type="button" class="pa-btn {{ $st === 'absent' ? 'is-absent' : '' }}" data-status="absent" onclick="setStaffStatus({{ $person->id }}, 'absent')">A</button>
+                                            <button type="button" class="pa-btn {{ $st === 'late' ? 'is-late' : '' }}" data-status="late" onclick="setStaffStatus({{ $person->id }}, 'late')">L</button>
+                                            <button type="button" class="pa-btn {{ $st === 'leave' ? 'is-leave' : '' }}" data-status="leave" onclick="setStaffStatus({{ $person->id }}, 'leave')">Leave</button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                <div style="margin-top:16px;">
+                    <button type="submit" class="btn green" style="font-size:14px;padding:11px 22px;">💾 Save Faculty Attendance</button>
+                </div>
+            </form>
+        @endif
     </section>
 
+    <!-- ADD STAFF PROFILE (COLLAPSED BY DEFAULT WHEN STAFF ALREADY EXIST) -->
     <section class="card">
-        <h2>Today's attendance</h2>
-        <div class="scroll"><table>
-            <tr><th>Staff</th><th>Employee number</th><th>Shift</th><th>Status</th><th>Check-in</th><th>Check-out</th></tr>
-            @forelse($attendances as $item)
-                <tr><td>{{ $item->staff->user->name }}</td><td>{{ $item->staff->employee_number }}</td><td>{{ $item->shift }}</td><td>{{ ucfirst(str_replace('_',' ',$item->status)) }}</td><td>{{ $item->check_in ?? '—' }}</td><td>{{ $item->check_out ?? '—' }}</td></tr>
-            @empty
-                <tr><td colspan="6">No attendance recorded today.</td></tr>
-            @endforelse
-        </table></div>
+        <details @if($staff->isEmpty()) open @endif>
+            <summary style="cursor:pointer;font-weight:750;font-size:15px;">+ Add Faculty / Staff Profile ({{ $staff->count() }} in directory)</summary>
+            <div style="margin-top:14px;">
+                <form method="POST" action="{{ route('tenant.hr.profiles.store') }}">
+                    @csrf
+                    <div class="grid3">
+                        <div><label>Staff User Account *</label><select name="user_id" required>
+                            <option value="">Select employee</option>
+                            @foreach($users as $user)
+                                <option value="{{ $user->id }}">{{ $user->name }} — {{ $user->username }}</option>
+                            @endforeach
+                        </select></div>
+                        <div><label>Employee Number *</label><input name="employee_number" placeholder="FAC-001" required></div>
+                        <div><label>Department</label><select name="department_id">
+                            <option value="">Unassigned</option>
+                            @foreach($departments as $department)
+                                <option value="{{ $department->id }}">{{ $department->name }}</option>
+                            @endforeach
+                        </select></div>
+                        <div><label>Designation</label><input name="designation" placeholder="Senior Lecturer"></div>
+                        <div><label>Qualification</label><input name="highest_qualification" placeholder="MS Nursing"></div>
+                        <div><label>Employment Type</label><select name="employment_type">
+                            <option value="full_time">Full time</option><option value="part_time">Part time</option>
+                            <option value="contract">Contract</option><option value="visiting">Visiting</option>
+                        </select></div>
+                        <div><label>Joining Date</label><input type="date" name="joining_date"></div>
+                        <div><label>Basic Salary</label><input type="number" step="0.01" min="0" name="basic_salary" placeholder="0.00"></div>
+                        <div><label>Monthly Allowances</label><input type="number" step="0.01" min="0" name="allowances" placeholder="0.00"></div>
+                    </div>
+                    <button type="submit" class="btn sm">Create Staff Profile</button>
+                </form>
+            </div>
+        </details>
     </section>
 
+    <!-- LEAVE REQUESTS -->
     <section class="card">
-        <h2>Leave requests</h2>
-        <div class="scroll"><table>
-            <tr><th>Staff</th><th>Leave type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status / action</th></tr>
-            @forelse($leaveRequests as $leave)
-                <tr>
-                    <td>{{ $leave->staff->user->name }}</td>
-                    <td>{{ $leave->leaveType->name }}</td>
-                    <td>{{ $leave->from_date->format('d M Y') }} – {{ $leave->to_date->format('d M Y') }}</td>
-                    <td>{{ $leave->days }}</td>
-                    <td>{{ $leave->reason }}</td>
-                    <td>
-                        {{ ucfirst($leave->status) }}
-                        @if($leave->status === 'pending')
-                            <form method="POST" action="{{ route('tenant.hr.leave.review', $leave) }}">
-                                @csrf
-                                <input name="review_note" placeholder="Review note (optional)">
-                                <button name="decision" value="approved">Approve</button>
-                                <button name="decision" value="rejected">Reject</button>
-                            </form>
-                        @endif
-                    </td>
-                </tr>
-            @empty
-                <tr><td colspan="6">No leave requests found.</td></tr>
-            @endforelse
-        </table></div>
+        <h2 style="margin:0 0 12px;font-size:16px;">Leave Requests ({{ $leaveRequests->count() }})</h2>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Staff</th><th>Leave Type</th><th>Dates</th><th>Days</th><th>Reason</th><th>Status / Action</th></tr></thead>
+                <tbody>
+                @forelse($leaveRequests as $leave)
+                    <tr>
+                        <td><strong>{{ $leave->staff->user->name }}</strong></td>
+                        <td>{{ $leave->leaveType->name }}</td>
+                        <td>{{ $leave->from_date->format('d M Y') }} – {{ $leave->to_date->format('d M Y') }}</td>
+                        <td>{{ $leave->days }}</td>
+                        <td>{{ $leave->reason }}</td>
+                        <td>
+                            <strong>{{ ucfirst($leave->status) }}</strong>
+                            @if($leave->status === 'pending')
+                                <form method="POST" action="{{ route('tenant.hr.leave.review', $leave) }}" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+                                    @csrf
+                                    <input name="review_note" placeholder="Note (optional)" style="width:150px;padding:6px 8px;">
+                                    <button class="btn green sm" name="decision" value="approved">Approve</button>
+                                    <button class="btn red sm" name="decision" value="rejected">Reject</button>
+                                </form>
+                            @endif
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="6" style="color:var(--muted);">No leave requests found.</td></tr>
+                @endforelse
+                </tbody>
+            </table>
+        </div>
     </section>
-</main>
-</body>
-</html>
+
+    <script>
+        function setStaffStatus(staffId, status) {
+            const input = document.getElementById('facVal' + staffId);
+            const group = document.querySelector('.pa-group[data-staff="' + staffId + '"]');
+            if (!input || !group) return;
+            input.value = status;
+            group.querySelectorAll('.pa-btn').forEach(btn => {
+                btn.classList.remove('is-present', 'is-absent', 'is-late', 'is-leave');
+                if (btn.dataset.status === status) {
+                    btn.classList.add('is-' + status);
+                }
+            });
+            updateStaffCounters();
+        }
+
+        function markAllStaff(status) {
+            document.querySelectorAll('.pa-group[data-staff]').forEach(group => {
+                setStaffStatus(group.dataset.staff, status);
+            });
+        }
+
+        function updateStaffCounters() {
+            let p = 0, a = 0, l = 0;
+            document.querySelectorAll('.fac-val').forEach(inp => {
+                if (inp.value === 'present') p++;
+                else if (inp.value === 'absent') a++;
+                else if (inp.value === 'late') l++;
+            });
+            const cp = document.getElementById('facCntP');
+            const ca = document.getElementById('facCntA');
+            const cl = document.getElementById('facCntL');
+            if (cp) cp.textContent = p;
+            if (ca) ca.textContent = a;
+            if (cl) cl.textContent = l;
+        }
+        document.addEventListener('DOMContentLoaded', updateStaffCounters);
+    </script>
+@endsection

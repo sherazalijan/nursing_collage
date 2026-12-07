@@ -171,7 +171,7 @@ class StudentAttendanceController extends Controller
             'academic_term_id',
             $session->offering->academic_term_id
         )->where('student_id', $student->id)
-            ->where('status', 'enrolled');
+            ->whereIn('status', ['enrolled', 'active']);
 
         $cohortId = $session->cohort_id ?? $session->offering->cohort_id;
 

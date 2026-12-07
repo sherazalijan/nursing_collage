@@ -39,30 +39,60 @@ class AttendanceController extends Controller
     {
         $data = $request->validate([
             'course_offering_id' => ['required', 'exists:tenant.course_offerings,id'],
+            'academic_class_id' => ['nullable', 'integer', 'exists:tenant.academic_classes,id'],
             'cohort_id' => ['nullable', 'exists:tenant.cohorts,id'],
-            'title' => ['required', 'string', 'max:190'],
-            'session_type' => ['required', 'in:lecture,practical,clinical,lab,other'],
-            'attendance_date' => ['required', 'date'],
-            'starts_at' => ['required', 'date_format:H:i'],
-            'ends_at' => ['required', 'date_format:H:i', 'after:starts_at'],
-            'late_after_minutes' => ['required', 'integer', 'min:0', 'max:180'],
+            'title' => ['nullable', 'string', 'max:190'],
+            'session_type' => ['nullable', 'in:lecture,practical,clinical,lab,other'],
+            'attendance_date' => ['nullable', 'date'],
+            'starts_at' => ['nullable', 'date_format:H:i'],
+            'ends_at' => ['nullable', 'date_format:H:i'],
+            'late_after_minutes' => ['nullable', 'integer', 'min:0', 'max:180'],
         ]);
 
-        $offering = CourseOffering::with('term')->findOrFail($data['course_offering_id']);
+        $offering = CourseOffering::with(['term', 'subject'])->findOrFail($data['course_offering_id']);
         $this->authorizeOffering($offering);
 
-        if (!empty($data['cohort_id'])) {
+        if (! empty($data['cohort_id'])) {
             $cohort = Cohort::findOrFail($data['cohort_id']);
             abort_unless((int) $cohort->program_id === (int) $offering->term->program_id, 422);
         }
 
-        AttendanceSession::create([
-            ...$data,
+        $date = $data['attendance_date'] ?? now()->toDateString();
+        $startsAt = ! empty($data['starts_at']) ? $data['starts_at'] : now()->format('H:i');
+        if (! empty($data['ends_at'])) {
+            $endsAt = $data['ends_at'];
+            abort_if($endsAt <= $startsAt, 422, 'End time must be after start time.');
+        } else {
+            $plusHour = now()->addHour();
+            $endsAt = $plusHour->isSameDay(now()) ? $plusHour->format('H:i') : '23:59';
+            if ($endsAt <= $startsAt) {
+                $startsAt = '22:00';
+                $endsAt = '23:00';
+            }
+        }
+
+        $title = trim((string) ($data['title'] ?? ''));
+        if ($title === '') {
+            $title = ($offering->subject?->name ?? 'Class') . ' — ' . \Carbon\Carbon::parse($date)->format('d M');
+        }
+
+        $session = AttendanceSession::create([
+            'course_offering_id' => $offering->id,
+            'academic_class_id' => $data['academic_class_id'] ?? null,
+            'cohort_id' => $data['cohort_id'] ?? null,
+            'title' => $title,
+            'session_type' => $data['session_type'] ?? 'lecture',
+            'attendance_date' => $date,
+            'starts_at' => $startsAt,
+            'ends_at' => $endsAt,
+            'late_after_minutes' => $data['late_after_minutes'] ?? 15,
             'status' => 'open',
             'created_by' => Auth::guard('tenant')->id(),
         ]);
 
-        return back()->with('status', 'Attendance session created.');
+        return redirect()
+            ->route('tenant.attendance.show', $session->id)
+            ->with('status', 'Attendance ready — tap P / A switches or show the QR code to students.');
     }
 
     public function show(int $id)
@@ -146,7 +176,7 @@ class AttendanceController extends Controller
                 $enrollmentQuery = DB::connection('tenant')
                     ->table('student_enrollments')
                     ->where('academic_term_id', $session->offering->academic_term_id)
-                    ->where('status', 'enrolled');
+                    ->whereIn('status', ['enrolled', 'active']);
 
                 $cohortId = $session->cohort_id ?: $session->offering->cohort_id;
 
@@ -235,12 +265,12 @@ class AttendanceController extends Controller
                 ->where('status', 'active')
                 ->pluck('student_id');
 
-            return Student::with('user')->whereIn('id', $ids)->get();
+            return Student::with(['user', 'identifiers'])->whereIn('id', $ids)->get();
         }
 
-        $query = StudentEnrollment::with(['student.user'])
+        $query = StudentEnrollment::with(['student.user', 'student.identifiers'])
             ->where('academic_term_id', $session->offering->academic_term_id)
-            ->where('status', 'enrolled');
+            ->whereIn('status', ['enrolled', 'active']);
 
         $cohortId = $session->cohort_id ?? $session->offering->cohort_id;
 

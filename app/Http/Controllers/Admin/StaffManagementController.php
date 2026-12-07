@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\BiometricDevice;
 use App\Models\Department;
 use App\Models\StaffAttendance;
 use App\Models\StaffLeaveRequest;
@@ -20,12 +21,26 @@ use Illuminate\Validation\ValidationException;
 
 class StaffManagementController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $selectedDate = $request->query('date', today()->toDateString());
+
+        $staff = StaffProfile::with([
+            'user', 'department',
+        ])->latest()->get();
+
+        $activeStaff = $staff->where('status', 'active')->values();
+
+        $attendances = StaffAttendance::with('staff.user')
+            ->whereDate('attendance_date', $selectedDate)
+            ->latest()->get();
+
         return view('admin.hr.index', [
-            'staff' => StaffProfile::with([
-                'user', 'department',
-            ])->latest()->get(),
+            'staff' => $staff,
+            'activeStaff' => $activeStaff,
+            'selectedDate' => $selectedDate,
+            'todayAttendanceByStaff' => $attendances->keyBy('staff_profile_id'),
+            'biometricDevicesCount' => BiometricDevice::where('status', 'online')->count(),
 
             'users' => TenantUser::where('status', 'active')
                 ->whereHas('roles', fn ($query) => $query->whereIn('slug', [
@@ -37,11 +52,7 @@ class StaffManagementController extends Controller
                 ->orderBy('name')->get(),
 
             'departments' => Department::orderBy('name')->get(),
-
-            'attendances' => StaffAttendance::with('staff.user')
-                ->whereDate('attendance_date', today())
-                ->latest()->get(),
-
+            'attendances' => $attendances,
             'leaveRequests' => StaffLeaveRequest::with([
                 'staff.user', 'leaveType',
             ])->latest()->get(),
@@ -133,6 +144,63 @@ class StaffManagementController extends Controller
         });
 
         return back()->with('status', 'Staff attendance recorded.');
+    }
+
+    /**
+     * Save manual P/A/L switch attendance for all active faculty & staff at once.
+     */
+    public function recordBulkAttendance(Request $request)
+    {
+        $data = $request->validate([
+            'attendance_date' => ['required', 'date'],
+            'shift' => ['nullable', 'in:day,evening,night'],
+            'records' => ['required', 'array', 'min:1'],
+            'records.*' => ['required', 'in:present,absent,late,half_day,leave,holiday'],
+        ]);
+
+        $shift = $data['shift'] ?? 'day';
+        $saved = 0;
+
+        DB::connection('tenant')->transaction(function () use ($data, $shift, &$saved) {
+            $activeStaff = StaffProfile::where('status', 'active')
+                ->whereIn('id', array_keys($data['records']))
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            foreach ($data['records'] as $staffId => $status) {
+                $profile = $activeStaff->get((int) $staffId);
+                if (! $profile) {
+                    continue;
+                }
+
+                $existing = StaffAttendance::where('staff_profile_id', $profile->id)
+                    ->whereDate('attendance_date', $data['attendance_date'])
+                    ->where('shift', $shift)
+                    ->first();
+
+                StaffAttendance::updateOrCreate(
+                    [
+                        'staff_profile_id' => $profile->id,
+                        'attendance_date' => $data['attendance_date'],
+                        'shift' => $shift,
+                    ],
+                    [
+                        'status' => $status,
+                        'check_in' => $existing?->check_in ?? (in_array($status, ['present', 'late'], true) ? now()->format('H:i:s') : null),
+                        'check_out' => $existing?->check_out,
+                        'recorded_via' => $existing?->recorded_via === 'biometric' ? 'biometric' : 'manual',
+                        'biometric_device_id' => $existing?->biometric_device_id,
+                        'recorded_by' => auth('tenant')->id(),
+                    ]
+                );
+                $saved++;
+            }
+        });
+
+        return redirect()
+            ->route('tenant.hr.index', ['date' => $data['attendance_date']])
+            ->with('status', "Faculty attendance saved for {$saved} staff member(s).");
     }
 
     public function reviewLeave(
