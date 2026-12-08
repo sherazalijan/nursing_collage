@@ -12,6 +12,7 @@ class BiometricPunchLog extends Model
         'device_id',
         'biometric_id',
         'staff_profile_id',
+        'student_id',
         'punched_at',
         'punch_type',
         'verification_mode',
@@ -36,5 +37,10 @@ class BiometricPunchLog extends Model
     public function staffProfile()
     {
         return $this->belongsTo(StaffProfile::class, 'staff_profile_id');
+    }
+
+    public function student()
+    {
+        return $this->belongsTo(Student::class, 'student_id');
     }
 }

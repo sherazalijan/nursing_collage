@@ -16,7 +16,7 @@ class Student extends Model
         'gender', 'address', 'admission_date', 'admission_number',
         'emergency_contact_name', 'emergency_contact_phone', 'emergency_contact_relation',
         'previous_qualification', 'previous_institution', 'previous_marks_percentage',
-        'disciplinary_notes',
+        'disciplinary_notes', 'biometric_id',
     ];
 
     protected function casts(): array

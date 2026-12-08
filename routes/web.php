@@ -622,6 +622,11 @@ Route::middleware([
         'mapStaffBiometric',
     ])->name('biometric.map');
 
+    Route::post('/biometric/map-student', [
+        BiometricAttendanceController::class,
+        'mapStudentBiometric',
+    ])->name('biometric.map-student');
+
     Route::post('/biometric/sync', [
         BiometricAttendanceController::class,
         'syncPendingLogs',
@@ -653,6 +658,18 @@ Route::middleware([
         AttendanceController::class, 'index',
     ])->name('index');
 
+    Route::get('/biometric', [
+        AttendanceController::class, 'biometric',
+    ])->name('biometric');
+
+    Route::post('/biometric/map-student', [
+        BiometricAttendanceController::class, 'mapStudentBiometric',
+    ])->name('biometric.map-student');
+
+    Route::post('/biometric/sync', [
+        BiometricAttendanceController::class, 'syncPendingLogs',
+    ])->name('biometric.sync');
+
     Route::post('/sessions', [
         AttendanceController::class, 'store',
     ])->name('store');
@@ -668,6 +685,10 @@ Route::middleware([
     Route::post('/sessions/{attendanceSession}/manual', [
         AttendanceController::class, 'manual',
     ])->name('manual');
+
+    Route::post('/sessions/{attendanceSession}/sync-biometric', [
+        AttendanceController::class, 'syncBiometric',
+    ])->name('sync-biometric');
 
     Route::post('/sessions/{attendanceSession}/close', [
         AttendanceController::class, 'close',

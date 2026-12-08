@@ -23,9 +23,12 @@
             <h1>Student Attendance (P/A Switch &amp; QR Code)</h1>
             <div class="muted">Pick a subject to start roll call right away — mark students with P / A switches or display a live QR code.</div>
         </div>
-        @if(auth('tenant')->user()?->hasRole('college_admin'))
-            <a href="{{ route('tenant.admin.attendance.analytics.index') }}" class="btn gray sm">📈 Attendance Analytics</a>
-        @endif
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a href="{{ route('tenant.attendance.biometric') }}" class="btn sm" style="background:#0f172a;">📟 Student Biometric Setup</a>
+            @if(auth('tenant')->user()?->hasRole('college_admin'))
+                <a href="{{ route('tenant.admin.attendance.analytics.index') }}" class="btn gray sm">📈 Attendance Analytics</a>
+            @endif
+        </div>
     </div>
 
     @if(session('status'))<div class="notice">{{ session('status') }}</div>@endif

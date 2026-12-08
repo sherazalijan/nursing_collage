@@ -36,6 +36,10 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
             @if($attendanceSession->status === 'open')
+                <form method="POST" action="{{ route('tenant.attendance.sync-biometric', $attendanceSession->id) }}" style="margin:0;">
+                    @csrf
+                    <button type="submit" class="btn sm" style="background:#0f172a;">📟 Sync Biometric</button>
+                </form>
                 <form method="POST" action="{{ route('tenant.attendance.close', $attendanceSession->id) }}" style="margin:0;">
                     @csrf
                     <button type="submit" class="btn gray sm">Close Session</button>
@@ -98,7 +102,9 @@
                                         <td>
                                             <strong>{{ $student->user->name }}</strong>
                                             @if($existing?->method === 'qr')
-                                                <span style="background:#eff6ff;color:#1d4ed8;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:10px;margin-left:4px;">QR</span>
+                                                <span style="background:#eff6ff;color:#1d4ed8;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:10px;margin-left:4px;">📱 QR</span>
+                                            @elseif($existing?->method === 'biometric')
+                                                <span style="background:#ecfdf5;color:#15803d;font-size:10.5px;font-weight:700;padding:2px 6px;border-radius:10px;margin-left:4px;">📟 Bio</span>
                                             @endif
                                         </td>
                                         <td><code>{{ $rollNo }}</code></td>

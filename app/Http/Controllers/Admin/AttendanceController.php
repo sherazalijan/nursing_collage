@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceRecord;
 use App\Models\AttendanceSession;
+use App\Models\BiometricDevice;
+use App\Models\BiometricPunchLog;
 use App\Models\CourseOffering;
 use App\Models\StudentEnrollment;
 use App\Models\Student;
@@ -90,9 +92,16 @@ class AttendanceController extends Controller
             'created_by' => Auth::guard('tenant')->id(),
         ]);
 
+        $bioSynced = BiometricAttendanceController::syncSessionFromBiometricLogs($session);
+
+        $msg = 'Attendance ready — tap P / A switches, use QR code, or sync biometric punches.';
+        if ($bioSynced > 0) {
+            $msg = "Attendance started — auto-synced {$bioSynced} student(s) from biometric gate punches.";
+        }
+
         return redirect()
             ->route('tenant.attendance.show', $session->id)
-            ->with('status', 'Attendance ready — tap P / A switches or show the QR code to students.');
+            ->with('status', $msg);
     }
 
     public function show(int $id)
@@ -207,6 +216,15 @@ class AttendanceController extends Controller
             );
 
             foreach ($data['records'] as $studentId => $status) {
+                $existing = AttendanceRecord::query()
+                    ->where('attendance_session_id', $session->id)
+                    ->where('student_id', $studentId)
+                    ->first();
+
+                $preserveMethod = $existing
+                    && $existing->status === $status
+                    && in_array($existing->method, ['qr', 'biometric'], true);
+
                 AttendanceRecord::updateOrCreate(
                     [
                         'attendance_session_id' => $session->id,
@@ -214,16 +232,66 @@ class AttendanceController extends Controller
                     ],
                     [
                         'status' => $status,
-                        'method' => 'manual',
+                        'method' => $preserveMethod ? $existing->method : 'manual',
+                        'biometric_device_id' => $preserveMethod ? $existing->biometric_device_id : null,
                         'recorded_by' => Auth::guard('tenant')->id(),
-                        'check_in_at' => in_array($status, ['present', 'late']) ? now() : null,
-                        'remarks' => $data['remarks'][$studentId] ?? null,
+                        'check_in_at' => $preserveMethod
+                            ? $existing->check_in_at
+                            : (in_array($status, ['present', 'late']) ? now() : null),
+                        'remarks' => $data['remarks'][$studentId] ?? ($preserveMethod ? $existing->remarks : null),
                     ]
                 );
             }
         });
 
-        return back()->with('status', 'Manual attendance saved.');
+        return back()->with('status', 'Attendance saved.');
+    }
+
+    public function syncBiometric(int $id)
+    {
+        $session = AttendanceSession::with('offering')->findOrFail($id);
+        $this->authorizeOffering($session->offering);
+
+        abort_if($session->status !== 'open', 409, 'Attendance session is closed.');
+
+        $synced = BiometricAttendanceController::syncSessionFromBiometricLogs($session);
+
+        return back()->with(
+            'status',
+            $synced > 0
+                ? "Synced {$synced} student(s) from biometric device punches."
+                : 'No new student biometric punches found for this session date.'
+        );
+    }
+
+    public function biometric(Request $request)
+    {
+        $devices = BiometricDevice::withCount('punchLogs')->latest()->get();
+        $recentStudentPunches = BiometricPunchLog::with(['student.user', 'student.identifiers', 'device'])
+            ->where(fn ($q) => $q->whereNotNull('student_id')->orWhereNull('staff_profile_id'))
+            ->latest('punched_at')
+            ->take(50)
+            ->get();
+
+        $studentsWithoutBiometric = Student::with(['user', 'identifiers', 'cohort'])
+            ->whereNull('biometric_id')
+            ->where('academic_status', 'active')
+            ->orderBy('id')
+            ->get();
+
+        $studentsWithBiometric = Student::with(['user', 'identifiers', 'cohort'])
+            ->whereNotNull('biometric_id')
+            ->where('academic_status', 'active')
+            ->orderBy('biometric_id')
+            ->get();
+
+        return view('admin.attendance.biometric', [
+            'college' => $request->attributes->get('tenant'),
+            'devices' => $devices,
+            'recentStudentPunches' => $recentStudentPunches,
+            'studentsWithoutBiometric' => $studentsWithoutBiometric,
+            'studentsWithBiometric' => $studentsWithBiometric,
+        ]);
     }
 
     public function close(int $id)
@@ -256,7 +324,7 @@ class AttendanceController extends Controller
         abort_unless($assigned, 403, 'You are not assigned to this course.');
     }
 
-    private function enrolledStudents(AttendanceSession $session)
+    public static function enrolledStudentsForSession(AttendanceSession $session)
     {
         if ($session->academic_class_id) {
             $ids = DB::connection('tenant')
@@ -281,5 +349,10 @@ class AttendanceController extends Controller
         }
 
         return $query->get()->pluck('student')->filter()->values();
+    }
+
+    private function enrolledStudents(AttendanceSession $session)
+    {
+        return self::enrolledStudentsForSession($session);
     }
 }

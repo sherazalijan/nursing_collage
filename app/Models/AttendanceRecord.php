@@ -10,7 +10,7 @@ class AttendanceRecord extends Model
 
     protected $fillable = [
         'attendance_session_id', 'student_id', 'status',
-        'method', 'check_in_at', 'recorded_by', 'remarks',
+        'method', 'biometric_device_id', 'check_in_at', 'recorded_by', 'remarks',
     ];
 
     protected function casts(): array
@@ -26,5 +26,10 @@ class AttendanceRecord extends Model
     public function student()
     {
         return $this->belongsTo(Student::class);
+    }
+
+    public function biometricDevice()
+    {
+        return $this->belongsTo(BiometricDevice::class, 'biometric_device_id');
     }
 }

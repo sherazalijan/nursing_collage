@@ -2,12 +2,22 @@
 
 namespace Tests\Feature;
 
+use App\Models\AcademicSession;
+use App\Models\AcademicTerm;
+use App\Models\AttendanceRecord;
+use App\Models\AttendanceSession;
 use App\Models\BiometricDevice;
+use App\Models\Cohort;
 use App\Models\College;
 use App\Models\CollegeDomain;
+use App\Models\CourseOffering;
+use App\Models\Program;
 use App\Models\Role;
 use App\Models\StaffAttendance;
 use App\Models\StaffProfile;
+use App\Models\Student;
+use App\Models\StudentEnrollment;
+use App\Models\Subject;
 use App\Models\TenantDatabase;
 use App\Models\TenantUser;
 use App\Services\Tenancy\TenantConnectionManager;
@@ -308,5 +318,143 @@ class BiometricFacultyAttendanceTest extends TestCase
         $response->assertSee('Biometric Device &amp; Faculty Attendance', false);
         $response->assertSee('Register Biometric Device');
         $response->assertSee('Map Faculty to Biometric Machine ID');
+        $response->assertSee('Map Student to Biometric Machine ID');
+    }
+
+    public function test_student_biometric_attendance_works_alongside_manual_and_qr(): void
+    {
+        $env = $this->createTenantEnvironment('bio-student');
+        $host = "{$env['college']->slug}.test";
+
+        $studentRole = Role::firstOrCreate(['slug' => 'student'], ['name' => 'Student']);
+        $studentUser = TenantUser::create([
+            'public_id' => (string) Str::uuid(),
+            'name' => 'Amina Bibi',
+            'username' => 'bsn-2026-001',
+            'email' => 'amina@bio-student.test',
+            'password' => Hash::make('secret123'),
+            'status' => 'active',
+        ]);
+        $studentUser->roles()->attach($studentRole->id);
+
+        $program = Program::create(['code' => 'BSN', 'name' => 'BS Nursing', 'duration_semesters' => 8, 'status' => 'active']);
+        $cohort = Cohort::create(['program_id' => $program->id, 'code' => 'BSN-26', 'name' => 'BSN 2026', 'starting_year' => 2026, 'status' => 'active']);
+        $session = AcademicSession::create(['code' => '2026-27', 'name' => '2026-27', 'starts_on' => '2026-01-01', 'ends_on' => '2027-01-01', 'status' => 'active']);
+        $term = AcademicTerm::create(['program_id' => $program->id, 'academic_session_id' => $session->id, 'semester_number' => 1, 'name' => 'Sem 1', 'status' => 'active']);
+        $subject = Subject::create(['program_id' => $program->id, 'code' => 'ANAT-101', 'name' => 'Anatomy I', 'credit_hours' => 3, 'status' => 'active']);
+        $offering = CourseOffering::create(['offering_code' => 'OFF-ANAT-101', 'academic_term_id' => $term->id, 'subject_id' => $subject->id, 'cohort_id' => $cohort->id, 'status' => 'active']);
+
+        $student = Student::create([
+            'user_id' => $studentUser->id,
+            'program_id' => $program->id,
+            'cohort_id' => $cohort->id,
+            'academic_status' => 'active',
+            'admission_date' => '2026-01-10',
+        ]);
+
+        StudentEnrollment::create([
+            'student_id' => $student->id,
+            'academic_term_id' => $term->id,
+            'status' => 'active',
+            'enrolled_at' => '2026-01-10',
+        ]);
+
+        $device = BiometricDevice::create([
+            'name' => 'Student Campus Gate',
+            'serial_number' => 'ZK-STU-001',
+            'api_key' => 'stu-device-key-999',
+            'status' => 'online',
+        ]);
+
+        // 1. Admin / Teacher maps student biometric ID on Student Biometric page
+        $this->withSession($env['authSession'])
+            ->actingAs($env['adminUser'], 'tenant')
+            ->post("http://{$host}/attendance/biometric/map-student", [
+                'student_id' => $student->id,
+                'biometric_id' => '5001',
+            ])
+            ->assertSessionHas('status');
+
+        $this->assertSame('5001', $student->fresh()->biometric_id);
+
+        // 2. Live class attendance session is open (starts 09:00, late after 15 mins)
+        $attSession = AttendanceSession::create([
+            'course_offering_id' => $offering->id,
+            'cohort_id' => $cohort->id,
+            'title' => 'Morning Anatomy Lecture',
+            'session_type' => 'lecture',
+            'attendance_date' => '2026-12-08',
+            'starts_at' => '09:00',
+            'ends_at' => '10:00',
+            'late_after_minutes' => 15,
+            'status' => 'open',
+            'created_by' => $env['adminUser']->id,
+        ]);
+
+        // 3. Student punches at biometric machine at 09:05 -> automatically marked Present via biometric!
+        $this->withSession($env['authSession'])
+            ->postJson("http://{$host}/api/biometric/push", [
+                'api_key' => 'stu-device-key-999',
+                'biometric_id' => '5001',
+                'punched_at' => '2026-12-08 09:05:00',
+                'verification_mode' => 'fingerprint',
+            ])
+            ->assertOk()
+            ->assertJson(['status' => 'success', 'processed_count' => 1]);
+
+        $record = AttendanceRecord::where('attendance_session_id', $attSession->id)
+            ->where('student_id', $student->id)
+            ->first();
+
+        $this->assertNotNull($record);
+        $this->assertSame('present', $record->status);
+        $this->assertSame('biometric', $record->method);
+        $this->assertSame($device->id, $record->biometric_device_id);
+
+        // 4. Attendance roll call UI shows Bio badge alongside P/A switches & QR
+        $this->withSession($env['authSession'])
+            ->actingAs($env['adminUser'], 'tenant')
+            ->get("http://{$host}/attendance/sessions/{$attSession->id}")
+            ->assertOk()
+            ->assertSee('📟 Bio')
+            ->assertSee('Sync Biometric')
+            ->assertSee('Student QR Code Check-in');
+
+        // 5. Saving unchanged manual form preserves biometric method
+        $this->withSession($env['authSession'])
+            ->actingAs($env['adminUser'], 'tenant')
+            ->post("http://{$host}/attendance/sessions/{$attSession->id}/manual", [
+                'records' => [$student->id => 'present'],
+            ])
+            ->assertSessionHas('status');
+
+        $this->assertSame('biometric', $record->fresh()->method);
+
+        // 6. Late afternoon class started AFTER an earlier punch auto-pulls biometric punch cleanly
+        $lateSession = AttendanceSession::create([
+            'course_offering_id' => $offering->id,
+            'cohort_id' => $cohort->id,
+            'title' => 'Lab Session',
+            'session_type' => 'lab',
+            'attendance_date' => '2026-12-08',
+            'starts_at' => '08:30',
+            'ends_at' => '09:30',
+            'late_after_minutes' => 15,
+            'status' => 'open',
+            'created_by' => $env['adminUser']->id,
+        ]);
+
+        $this->withSession($env['authSession'])
+            ->actingAs($env['adminUser'], 'tenant')
+            ->post("http://{$host}/attendance/sessions/{$lateSession->id}/sync-biometric")
+            ->assertSessionHas('status');
+
+        $lateRecord = AttendanceRecord::where('attendance_session_id', $lateSession->id)
+            ->where('student_id', $student->id)
+            ->first();
+
+        $this->assertNotNull($lateRecord);
+        $this->assertSame('late', $lateRecord->status); // 09:05 is > 08:30 + 15m
+        $this->assertSame('biometric', $lateRecord->method);
     }
 }

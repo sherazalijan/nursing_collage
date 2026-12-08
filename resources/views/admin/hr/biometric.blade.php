@@ -133,6 +133,58 @@
     </section>
 </div>
 
+<!-- Map Student to Biometric Machine ID -->
+<section class="card" style="margin-top: 16px;">
+    <h2>Map Student to Biometric Machine ID</h2>
+    <div class="grid-2">
+        <form method="POST" action="{{ route('tenant.hr.biometric.map-student') }}">
+            @csrf
+            <div style="display: grid; gap: 10px;">
+                <div>
+                    <label>Select Active Student *</label>
+                    <select name="student_id" required>
+                        <option value="">-- Choose Student --</option>
+                        @foreach($studentsWithoutBiometric as $stu)
+                            @php $roll = $stu->identifiers->first()?->value ?? $stu->user->username; @endphp
+                            <option value="{{ $stu->id }}">{{ $stu->user->name }} ({{ $roll }}) - {{ $stu->cohort?->name ?? 'Batch' }}</option>
+                        @endforeach
+                        @foreach($studentsWithBiometric as $stu)
+                            @php $roll = $stu->identifiers->first()?->value ?? $stu->user->username; @endphp
+                            <option value="{{ $stu->id }}">✓ {{ $stu->user->name }} ({{ $roll }} · Bio ID: {{ $stu->biometric_id }})</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label>Biometric Machine User ID / Enroll ID *</label>
+                    <input name="biometric_id" placeholder="e.g. 2025001 or 501" required>
+                </div>
+                <button class="btn" type="submit">Save Student Biometric ID</button>
+            </div>
+        </form>
+
+        <div>
+            <h3 style="font-size: 14px; margin: 0 0 8px;">Mapped Students ({{ $studentsWithBiometric->count() }})</h3>
+            <div class="table-wrap" style="max-height: 190px; overflow-y: auto;">
+                <table>
+                    <thead><tr><th>Biometric ID</th><th>Student Name</th><th>Roll No</th></tr></thead>
+                    <tbody>
+                        @forelse($studentsWithBiometric as $stu)
+                            @php $roll = $stu->identifiers->first()?->value ?? $stu->user->username; @endphp
+                            <tr>
+                                <td><span class="pill">{{ $stu->biometric_id }}</span></td>
+                                <td><strong>{{ $stu->user->name }}</strong></td>
+                                <td><code>{{ $roll }}</code></td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="3" class="muted">No students mapped yet.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+
 <!-- Active Connected Devices -->
 <section class="card">
     <h2>Registered Biometric Machines ({{ $devices->count() }})</h2>
@@ -170,14 +222,14 @@
 
 <!-- Live Punch Stream -->
 <section class="card">
-    <h2>Live Biometric Punch Stream (Recent 50 Punches)</h2>
+    <h2>Live Biometric Punch Stream (Recent 50 Punches — Faculty &amp; Students)</h2>
     <div class="table-wrap">
         <table>
             <thead>
                 <tr>
                     <th>Punch Time</th>
                     <th>Biometric ID</th>
-                    <th>Faculty / Staff Member</th>
+                    <th>User (Faculty / Student)</th>
                     <th>Machine</th>
                     <th>Verification Mode</th>
                     <th>Sync Status</th>
@@ -191,7 +243,10 @@
                         <td>
                             @if($punch->staffProfile)
                                 <strong>{{ $punch->staffProfile->user->name }}</strong>
-                                <div class="muted">{{ $punch->staffProfile->designation ?? 'Staff' }} · Emp #{{ $punch->staffProfile->employee_number }}</div>
+                                <div class="muted">Faculty · Emp #{{ $punch->staffProfile->employee_number }}</div>
+                            @elseif($punch->student)
+                                <strong>{{ $punch->student->user->name }}</strong>
+                                <div class="muted">Student · {{ $punch->student->user->username }}</div>
                             @else
                                 <span class="muted" style="color:#d9534f">⚠️ Unmapped Biometric ID</span>
                             @endif
@@ -202,7 +257,7 @@
                             @if($punch->synced_to_attendance)
                                 <span class="pill synced">✓ Synced to Attendance</span>
                             @else
-                                <span class="pill pending">Pending mapping</span>
+                                <span class="pill pending">Pending mapping / open session</span>
                             @endif
                         </td>
                     </tr>
