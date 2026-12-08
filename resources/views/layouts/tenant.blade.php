@@ -90,6 +90,19 @@
         && \Illuminate\Support\Facades\Schema::connection('tenant')->hasTable('staff_profiles')
         && \Illuminate\Support\Facades\DB::connection('tenant')->table('staff_profiles')->where('user_id', $layoutUser->id)->exists()
     );
+    $layoutFeeNotifications = collect();
+    $layoutUnpaidFeeCount = 0;
+    if ($layoutUser && $hasRole('student') && \Illuminate\Support\Facades\Schema::connection('tenant')->hasTable('students')) {
+        $layoutStudent = \App\Models\Student::where('user_id', $layoutUser->id)->first();
+        if ($layoutStudent) {
+            $layoutFeeNotifications = \App\Models\FeeNotification::activeForStudent($layoutStudent);
+            if (\Illuminate\Support\Facades\Schema::connection('tenant')->hasTable('fee_invoices')) {
+                $layoutUnpaidFeeCount = \App\Models\FeeInvoice::where('student_id', $layoutStudent->id)
+                    ->whereIn('status', ['unpaid', 'partial'])
+                    ->count();
+            }
+        }
+    }
     $initials = $layoutUser
         ? collect(preg_split('/\s+/', trim($layoutUser->name)))->filter()->take(2)->map(fn ($p) => mb_strtoupper(mb_substr($p, 0, 1)))->implode('')
         : 'U';
@@ -177,7 +190,12 @@
                 <div class="nav-section">Student portal</div>
                 <a class="nav-link {{ request()->routeIs('tenant.student.profile') ? 'active' : '' }}" href="{{ route('tenant.student.profile') }}"><span class="nav-icon">🪪</span> My profile</a>
                 <a class="nav-link {{ request()->routeIs('tenant.student.results') ? 'active' : '' }}" href="{{ route('tenant.student.results') }}"><span class="nav-icon">🏆</span> My results</a>
-                <a class="nav-link {{ request()->routeIs('tenant.student.finance') ? 'active' : '' }}" href="{{ route('tenant.student.finance') }}"><span class="nav-icon">💰</span> My fees</a>
+                <a class="nav-link {{ request()->routeIs('tenant.student.finance*') ? 'active' : '' }}" href="{{ route('tenant.student.finance') }}">
+                    <span class="nav-icon">💰</span> My fees
+                    @if($layoutFeeNotifications->isNotEmpty() || $layoutUnpaidFeeCount > 0)
+                        <span style="margin-left:auto;background:#dc2626;color:#fff;font-size:10px;font-weight:800;padding:2px 7px;border-radius:12px;">{{ $layoutFeeNotifications->count() + $layoutUnpaidFeeCount }}</span>
+                    @endif
+                </a>
                 <a class="nav-link {{ request()->routeIs('tenant.student.attendance') ? 'active' : '' }}" href="{{ route('tenant.student.attendance') }}"><span class="nav-icon">📋</span> Attendance history</a>
                 <a class="nav-link {{ request()->routeIs('tenant.clinical.logbook') ? 'active' : '' }}" href="{{ route('tenant.clinical.logbook') }}"><span class="nav-icon">🏥</span> Clinical logbook</a>
             @endif
@@ -233,6 +251,27 @@
         </header>
 
         <main class="content">
+            @if($hasRole('student') && $layoutFeeNotifications->isNotEmpty())
+                <div class="no-print" style="margin-bottom:18px; display:flex; flex-direction:column; gap:10px;">
+                    @foreach($layoutFeeNotifications as $feeNotice)
+                        <div style="background:linear-gradient(90deg,#eff6ff 0%,#fffbeb 100%); border:1px solid #bfdbfe; border-left:5px solid #2563eb; border-radius:10px; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;">
+                            <div>
+                                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                                    <span style="background:#2563eb; color:#fff; font-size:10px; font-weight:800; padding:2px 8px; border-radius:999px; letter-spacing:.5px;">📢 FEE NOTICE</span>
+                                    <strong style="font-size:14px; color:#0f172a;">{{ $feeNotice->title }}</strong>
+                                    @if($feeNotice->due_date)
+                                        <span style="font-size:11px; font-weight:700; color:#b91c1c; background:#fee2e2; padding:2px 8px; border-radius:999px;">Due: {{ $feeNotice->due_date->format('d M Y') }}</span>
+                                    @endif
+                                </div>
+                                <div style="font-size:12.5px; color:#334155; margin-top:5px; line-height:1.5;">{{ $feeNotice->message }}</div>
+                            </div>
+                            @if(!request()->routeIs('tenant.student.finance*'))
+                                <a href="{{ route('tenant.student.finance') }}" class="btn sm" style="background:#1e3a8a; white-space:nowrap;">💳 Pay / Upload Challan →</a>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+            @endif
             @yield('content')
             <footer class="footer">NEXUS Nursing College Management System · {{ $layoutCollege->name ?? '' }}</footer>
         </main>

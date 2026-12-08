@@ -493,6 +493,38 @@ Route::middleware([
     Route::get('/invoices/{invoice}/challan', [
         FinanceController::class, 'challan',
     ])->name('invoices.challan');
+
+    Route::post('/notifications', [
+        FinanceController::class, 'storeNotification',
+    ])->name('notifications.store');
+
+    Route::post('/notifications/{feeNotification}/toggle', [
+        FinanceController::class, 'toggleNotification',
+    ])->name('notifications.toggle');
+
+    Route::delete('/notifications/{feeNotification}', [
+        FinanceController::class, 'destroyNotification',
+    ])->name('notifications.destroy');
+
+    Route::post('/invoices/{invoice}/installment-challans', [
+        FinanceController::class, 'createInstallmentChallan',
+    ])->name('installment-challans.store');
+
+    Route::get('/installment-challans/{installmentChallan}/challan', [
+        FinanceController::class, 'installmentChallanPrint',
+    ])->name('installment-challans.challan');
+
+    Route::get('/installment-challans/{installmentChallan}/proof', [
+        FinanceController::class, 'downloadInstallmentProof',
+    ])->name('installment-challans.proof');
+
+    Route::post('/installment-challans/{installmentChallan}/approve', [
+        FinanceController::class, 'approveInstallmentProof',
+    ])->name('installment-challans.approve');
+
+    Route::post('/installment-challans/{installmentChallan}/reject', [
+        FinanceController::class, 'rejectInstallmentProof',
+    ])->name('installment-challans.reject');
 });
 
 Route::middleware([
@@ -507,6 +539,22 @@ Route::middleware([
     Route::get('/my/fees/{invoice}/challan', [
         StudentFinanceController::class, 'challan',
     ])->name('tenant.student.finance.challan');
+
+    Route::post('/my/fees/{invoice}/installment-challan', [
+        StudentFinanceController::class, 'createInstallmentChallan',
+    ])->name('tenant.student.finance.installment-challan.store');
+
+    Route::get('/my/fees/installment-challans/{installmentChallan}/challan', [
+        StudentFinanceController::class, 'installmentChallan',
+    ])->name('tenant.student.finance.installment-challan.view');
+
+    Route::post('/my/fees/{invoice}/upload-proof', [
+        StudentFinanceController::class, 'uploadPaidProof',
+    ])->name('tenant.student.finance.upload-proof');
+
+    Route::get('/my/fees/installment-challans/{installmentChallan}/proof', [
+        StudentFinanceController::class, 'downloadProof',
+    ])->name('tenant.student.finance.proof.download');
 });
 
 Route::middleware([

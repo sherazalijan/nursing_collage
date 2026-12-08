@@ -272,8 +272,12 @@
 
 <div class="action-bar">
     <div>
-        <strong style="font-size:15px; color:#0f172a;">Official Bank Fee Challan</strong>
-        <span style="color:#64748b; margin-left:8px; font-size:13px;">Challan # {{ $invoice->invoice_number }}</span>
+        <strong style="font-size:15px; color:#0f172a;">
+            {{ isset($installmentChallan) && $installmentChallan ? 'Custom Installment Bank Fee Challan' : 'Official Bank Fee Challan' }}
+        </strong>
+        <span style="color:#64748b; margin-left:8px; font-size:13px;">
+            Challan # {{ isset($installmentChallan) && $installmentChallan ? $installmentChallan->voucher_number : $invoice->invoice_number }}
+        </span>
     </div>
     <div style="display:flex; gap:10px;">
         @php
@@ -298,6 +302,7 @@
         $cohort = $student->cohort;
         $program = $student->program;
         $installment = $invoice->installment;
+        $customInstallment = $installmentChallan ?? null;
         $setting = $challanSetting ?? \App\Models\FinanceChallanSetting::current($college->name ?? null);
         $challanType = $invoice->challan_type ?: ($setting->default_challan_type ?: 'Semester Tuition Fee Challan');
         $bankName = $invoice->bank_name ?: ($setting->bank_name ?: 'National Bank of Pakistan (NBP)');
@@ -306,7 +311,14 @@
         $branchCode = $invoice->branch_code ?: ($setting->branch_code ?: '');
         $iban = $setting->iban ?: null;
         $lateFee = (float) ($setting->late_fee_amount ?? 500.00);
-        $afterDueTotal = (float)$invoice->total_amount + $lateFee;
+        $payableNow = $customInstallment
+            ? (float) $customInstallment->amount_to_pay
+            : ($invoice->balance > 0 ? (float) $invoice->balance : (float) $invoice->total_amount);
+        $remainingAfterThis = $customInstallment
+            ? (float) $customInstallment->remaining_after_payment
+            : max(0, round((float) $invoice->balance - $payableNow, 2));
+        $effectiveDueDate = $customInstallment?->due_date ?? $invoice->due_date;
+        $afterDueTotal = $payableNow + $lateFee;
         $instructionLines = collect(preg_split('/\r\n|\r|\n/', (string) ($setting->instructions ?? '')))
             ->map(fn ($line) => trim($line))
             ->filter()
@@ -352,13 +364,25 @@
                 @endif
             </div>
 
-            <!-- Invoice Status -->
-            @if($invoice->status === 'paid')
-                <div class="status-badge status-paid">PAID IN FULL (Receipt Issued)</div>
-            @elseif($invoice->status === 'partial')
-                <div class="status-badge status-partial">PARTIALLY PAID (Bal: PKR {{ number_format($invoice->balance, 2) }})</div>
+            <!-- Invoice / Installment Status -->
+            @if($customInstallment)
+                @if($customInstallment->status === 'paid')
+                    <div class="status-badge status-paid">INSTALLMENT PAID ({{ $customInstallment->voucher_number }})</div>
+                @elseif($customInstallment->status === 'proof_uploaded')
+                    <div class="status-badge status-partial">PROOF UPLOADED · PENDING VERIFICATION</div>
+                @elseif($customInstallment->status === 'rejected')
+                    <div class="status-badge status-unpaid">PROOF REJECTED · RE-UPLOAD REQUIRED</div>
+                @else
+                    <div class="status-badge status-partial">INSTALLMENT DUE BY {{ $effectiveDueDate->format('d M Y') }} · PAY NOW: PKR {{ number_format($payableNow, 2) }}</div>
+                @endif
             @else
-                <div class="status-badge status-unpaid">UNPAID - DUE BY {{ $invoice->due_date->format('d M Y') }}</div>
+                @if($invoice->status === 'paid')
+                    <div class="status-badge status-paid">PAID IN FULL (Receipt Issued)</div>
+                @elseif($invoice->status === 'partial')
+                    <div class="status-badge status-partial">PARTIALLY PAID (Bal: PKR {{ number_format($invoice->balance, 2) }})</div>
+                @else
+                    <div class="status-badge status-unpaid">UNPAID - DUE BY {{ $invoice->due_date->format('d M Y') }}</div>
+                @endif
             @endif
 
             <!-- Metadata -->
@@ -368,16 +392,21 @@
                     <td class="val">{{ $challanType }}</td>
                 </tr>
                 <tr>
-                    <td class="label">Challan / Inv #:</td>
-                    <td class="val">{{ $invoice->invoice_number }}</td>
+                    <td class="label">Challan / Voucher #:</td>
+                    <td class="val">
+                        {{ $customInstallment ? $customInstallment->voucher_number : $invoice->invoice_number }}
+                        @if($customInstallment)
+                            <span style="font-weight:500; color:#64748b;">(Inv: {{ $invoice->invoice_number }})</span>
+                        @endif
+                    </td>
                 </tr>
                 <tr>
                     <td class="label">Issue Date:</td>
-                    <td class="val">{{ $invoice->issue_date->format('d-M-Y') }}</td>
+                    <td class="val">{{ ($customInstallment?->created_at ?? $invoice->issue_date)->format('d-M-Y') }}</td>
                 </tr>
                 <tr>
                     <td class="label">Due Date:</td>
-                    <td class="val" style="color:#b91c1c;">{{ $invoice->due_date->format('d-M-Y') }}</td>
+                    <td class="val" style="color:#b91c1c;">{{ $effectiveDueDate->format('d-M-Y') }}</td>
                 </tr>
                 <tr>
                     <td class="label">Student Name:</td>
@@ -397,7 +426,7 @@
                 </tr>
                 <tr>
                     <td class="label">Fee Schedule:</td>
-                    <td class="val">{{ $installment->label ?? 'Installment' }}</td>
+                    <td class="val">{{ $customInstallment ? ($customInstallment->installment_label ?: 'Custom Installment') : ($installment->label ?? 'Installment') }}</td>
                 </tr>
                 @if($invoice->notes)
                 <tr>
@@ -416,47 +445,87 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach($invoice->items as $item)
-                    <tr>
-                        <td>{{ $item->description }}</td>
-                        <td class="amount-col">{{ number_format((float)$item->amount, 2) }}</td>
-                    </tr>
-                    @endforeach
+                    @if($customInstallment)
+                        <tr>
+                            <td>{{ $challanType }} — {{ $customInstallment->installment_label }} (Total Inv: PKR {{ number_format((float)$invoice->total_amount, 2) }})</td>
+                            <td class="amount-col">{{ number_format($payableNow, 2) }}</td>
+                        </tr>
+                    @else
+                        @foreach($invoice->items as $item)
+                        <tr>
+                            <td>{{ $item->description }}</td>
+                            <td class="amount-col">{{ number_format((float)$item->amount, 2) }}</td>
+                        </tr>
+                        @endforeach
+                    @endif
                 </tbody>
             </table>
 
             <!-- Summary Calculations -->
             <div class="summary-box">
-                <div class="summary-row">
-                    <span>Gross Subtotal:</span>
-                    <span>PKR {{ number_format((float)$invoice->subtotal, 2) }}</span>
-                </div>
-                @if((float)$invoice->discount_amount > 0)
-                <div class="summary-row" style="color:#15803d;">
-                    <span>Scholarship / Concession:</span>
-                    <span>- PKR {{ number_format((float)$invoice->discount_amount, 2) }}</span>
-                </div>
-                @endif
-                @if((float)$invoice->fine_amount > 0)
-                <div class="summary-row" style="color:#b91c1c;">
-                    <span>Adjustments / Fines:</span>
-                    <span>+ PKR {{ number_format((float)$invoice->fine_amount, 2) }}</span>
-                </div>
-                @endif
-                <div class="summary-row total">
-                    <span>Payable within Due Date:</span>
-                    <span>PKR {{ number_format((float)$invoice->total_amount, 2) }}</span>
-                </div>
-                @if($invoice->status !== 'paid')
-                <div class="summary-row late">
-                    <span>Payable after Due Date (+{{ number_format($lateFee, 0) }} Late Fee):</span>
-                    <span>PKR {{ number_format($afterDueTotal, 2) }}</span>
-                </div>
+                @if($customInstallment)
+                    <div class="summary-row">
+                        <span>Total Invoice Billed:</span>
+                        <span>PKR {{ number_format((float)$invoice->total_amount, 2) }}</span>
+                    </div>
+                    @if($invoice->paid_amount > 0)
+                    <div class="summary-row" style="color:#15803d;">
+                        <span>Already Paid Earlier:</span>
+                        <span>- PKR {{ number_format($invoice->paid_amount, 2) }}</span>
+                    </div>
+                    @endif
+                    <div class="summary-row total" style="color:#1d4ed8;">
+                        <span>Amount Payable Now (This Installment):</span>
+                        <span>PKR {{ number_format($payableNow, 2) }}</span>
+                    </div>
+                    <div class="summary-row" style="font-weight:700; color:#475569;">
+                        <span>Remaining Balance After This Payment:</span>
+                        <span>PKR {{ number_format($remainingAfterThis, 2) }}</span>
+                    </div>
+                    @if($customInstallment->status !== 'paid')
+                    <div class="summary-row late">
+                        <span>Payable after Due Date (+{{ number_format($lateFee, 0) }} Late Fee):</span>
+                        <span>PKR {{ number_format($afterDueTotal, 2) }}</span>
+                    </div>
+                    @endif
                 @else
-                <div class="summary-row" style="color:#15803d; font-weight:700;">
-                    <span>Net Paid: PKR {{ number_format($invoice->paid_amount, 2) }}</span>
-                    <span>Bal: PKR 0.00</span>
-                </div>
+                    <div class="summary-row">
+                        <span>Gross Subtotal:</span>
+                        <span>PKR {{ number_format((float)$invoice->subtotal, 2) }}</span>
+                    </div>
+                    @if((float)$invoice->discount_amount > 0)
+                    <div class="summary-row" style="color:#15803d;">
+                        <span>Scholarship / Concession:</span>
+                        <span>- PKR {{ number_format((float)$invoice->discount_amount, 2) }}</span>
+                    </div>
+                    @endif
+                    @if((float)$invoice->fine_amount > 0)
+                    <div class="summary-row" style="color:#b91c1c;">
+                        <span>Adjustments / Fines:</span>
+                        <span>+ PKR {{ number_format((float)$invoice->fine_amount, 2) }}</span>
+                    </div>
+                    @endif
+                    @if($invoice->paid_amount > 0 && $invoice->status !== 'paid')
+                    <div class="summary-row" style="color:#15803d;">
+                        <span>Already Paid:</span>
+                        <span>- PKR {{ number_format($invoice->paid_amount, 2) }}</span>
+                    </div>
+                    @endif
+                    <div class="summary-row total">
+                        <span>Payable within Due Date:</span>
+                        <span>PKR {{ number_format($payableNow, 2) }}</span>
+                    </div>
+                    @if($invoice->status !== 'paid')
+                    <div class="summary-row late">
+                        <span>Payable after Due Date (+{{ number_format($lateFee, 0) }} Late Fee):</span>
+                        <span>PKR {{ number_format($afterDueTotal, 2) }}</span>
+                    </div>
+                    @else
+                    <div class="summary-row" style="color:#15803d; font-weight:700;">
+                        <span>Net Paid: PKR {{ number_format($invoice->paid_amount, 2) }}</span>
+                        <span>Bal: PKR 0.00</span>
+                    </div>
+                    @endif
                 @endif
             </div>
 

@@ -59,6 +59,11 @@ class FeeInvoice extends Model
         return $this->hasMany(FeeInvoiceAdjustment::class);
     }
 
+    public function installmentChallans()
+    {
+        return $this->hasMany(FeeInstallmentChallan::class, 'fee_invoice_id')->latest();
+    }
+
     public function getRefundedAmountAttribute(): float
     {
         return (float) FeeRefund::query()

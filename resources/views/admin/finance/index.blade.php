@@ -149,7 +149,9 @@
 <div class="finance-nav">
     <a href="#quick-semester-fee">⚡ Quick Semester / All Fee</a>
     <a href="#fines">⚖️ Student Fines</a>
-    <a href="#invoices">🧾 Challans & Payments</a>
+    <a href="#fee-notifications">📢 Fee Notifications</a>
+    <a href="#uploaded-proofs">📤 Paid Uploads ({{ $pendingProofChallans->where('status', 'proof_uploaded')->count() }})</a>
+    <a href="#invoices">🧾 Challans &amp; Payments</a>
     <a href="#assign">🎓 Assign Fee Structure</a>
     <a href="#challan-settings">🏦 Bank &amp; Challan Settings</a>
     <a href="#structures">📑 Fee Structures</a>
@@ -339,7 +341,157 @@ function toggleQuickScope() {
     const target = document.getElementById('scope_' + scope);
     if (target) { target.style.display = 'block'; }
 }
+function toggleNoticeCohort() {
+    const audience = document.getElementById('noticeAudience').value;
+    const box = document.getElementById('noticeCohortBox');
+    if (box) { box.style.display = audience === 'cohort' ? 'block' : 'none'; }
+}
 </script>
+
+<!-- SECTION 3: WEBSITE FEE NOTIFICATIONS + PAID CHALLAN UPLOADS QUEUE -->
+<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:18px; margin-bottom:20px;">
+    <!-- Website Fee Notification Publisher -->
+    <section class="card" id="fee-notifications" style="margin-bottom:0; border-top:4px solid #7c3aed; background:linear-gradient(180deg, #f5f3ff 0%, #ffffff 95px);">
+        <h2 style="font-size:16px; font-weight:800; color:#4c1d95; margin:0 0 4px 0;">📢 Website Fee Notification (Student Portal Alert)</h2>
+        <p style="font-size:12px; color:var(--muted); margin:0 0 12px 0;">
+            Send an instant banner alert to all students (or unpaid students) across their portal dashboard and fee pages.
+        </p>
+
+        <form method="POST" action="{{ route('tenant.finance.notifications.store') }}" style="margin-bottom:14px;">
+            @csrf
+            <div style="display:grid; grid-template-columns:1.4fr 1fr; gap:8px; margin-bottom:8px;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Notice Headline *</label>
+                    <input name="title" placeholder="e.g. Semester Tuition Fee Due Reminder" required>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Who Sees This *</label>
+                    <select name="audience" id="noticeAudience" onchange="toggleNoticeCohort()" required>
+                        <option value="all">🌍 All Students</option>
+                        <option value="unpaid">⚠️ Students With Unpaid Dues</option>
+                        <option value="cohort">📚 Specific Batch / Cohort</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-group" id="noticeCohortBox" style="display:none; margin-bottom:8px;">
+                <label>Select Batch / Cohort *</label>
+                <select name="cohort_id">
+                    <option value="">-- Choose batch --</option>
+                    @foreach($cohorts as $cohort)
+                        <option value="{{ $cohort->id }}">{{ $cohort->name }} ({{ $cohort->code }})</option>
+                    @endforeach
+                </select>
+            </div>
+            <div style="display:grid; grid-template-columns:1.6fr 1fr; gap:8px; margin-bottom:8px;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Notification Message *</label>
+                    <input name="message" placeholder="Deposit your challan or pay via installments and upload proof on My Fees." required>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Due Date (optional)</label>
+                    <input type="date" name="due_date">
+                </div>
+            </div>
+            <button type="submit" class="btn" style="background:#7c3aed; width:100%;">📢 Publish Fee Notification to Website</button>
+        </form>
+
+        @if($feeNotifications->isNotEmpty())
+            <div style="border-top:1px solid #e2e8f0; padding-top:10px; max-height:220px; overflow-y:auto;">
+                <div style="font-size:11px; font-weight:700; text-transform:uppercase; color:var(--muted); margin-bottom:6px;">Published Website Fee Notices</div>
+                @foreach($feeNotifications as $notice)
+                    <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:7px; padding:8px 10px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                        <div style="font-size:11.5px;">
+                            <div style="font-weight:700; color:var(--ink);">
+                                {{ $notice->title }}
+                                @if($notice->is_active)
+                                    <span class="badge badge-paid" style="margin-left:4px;">LIVE</span>
+                                @else
+                                    <span class="badge" style="background:#e2e8f0; color:#475569; margin-left:4px;">PAUSED</span>
+                                @endif
+                            </div>
+                            <div style="color:#475569; margin-top:2px;">{{ $notice->message }}</div>
+                            <div style="color:var(--muted); font-size:10.5px; margin-top:2px;">
+                                Target: {{ $notice->audience === 'all' ? 'All Students' : ($notice->audience === 'unpaid' ? 'Unpaid Dues Only' : ($notice->cohort?->name ?? 'Batch')) }}
+                                @if($notice->due_date) &bull; Due: {{ $notice->due_date->format('d M Y') }} @endif
+                            </div>
+                        </div>
+                        <div style="display:flex; gap:4px; flex-shrink:0;">
+                            <form method="POST" action="{{ route('tenant.finance.notifications.toggle', $notice) }}">
+                                @csrf
+                                <button type="submit" class="btn sm gray" style="padding:3px 7px; font-size:10px;">{{ $notice->is_active ? 'Pause' : 'Activate' }}</button>
+                            </form>
+                            <form method="POST" action="{{ route('tenant.finance.notifications.destroy', $notice) }}" onsubmit="return confirm('Delete this notification?')">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="btn sm red" style="padding:3px 7px; font-size:10px;">✕</button>
+                            </form>
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+    </section>
+
+    <!-- Uploaded Paid Challan Verification Queue -->
+    <section class="card" id="uploaded-proofs" style="margin-bottom:0; border-top:4px solid #16a34a; background:linear-gradient(180deg, #ecfdf5 0%, #ffffff 95px);">
+        <h2 style="font-size:16px; font-weight:800; color:#14532d; margin:0 0 4px 0;">
+            📤 Student Paid Challan Uploads ({{ $pendingProofChallans->where('status', 'proof_uploaded')->count() }} Pending)
+        </h2>
+        <p style="font-size:12px; color:var(--muted); margin:0 0 12px 0;">
+            Review bank challan photos or PDFs uploaded by students. Approving automatically records the payment receipt and updates remaining dues.
+        </p>
+
+        @forelse($pendingProofChallans as $upload)
+            <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:10px 12px; margin-bottom:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
+                    <div>
+                        <div style="font-size:12.5px; font-weight:800; color:#0f172a;">
+                            {{ $upload->student?->user?->name ?? 'Student' }}
+                            <span style="font-weight:500; color:var(--muted);">({{ $upload->student?->user?->username }})</span>
+                        </div>
+                        <div style="font-size:11.5px; color:#334155; margin-top:2px;">
+                            Voucher: <strong>{{ $upload->voucher_number }}</strong> (Inv: {{ $upload->invoice?->invoice_number }})
+                            &bull; Claimed: <strong style="color:#15803d;">PKR {{ number_format((float)$upload->amount_to_pay, 2) }}</strong>
+                        </div>
+                        <div style="font-size:11px; color:var(--muted); margin-top:2px;">
+                            Uploaded: {{ $upload->proof_uploaded_at?->format('d M Y h:i A') ?? 'Recently' }}
+                            @if($upload->proof_reference) &bull; Ref: <strong>{{ $upload->proof_reference }}</strong> @endif
+                        </div>
+                        @if($upload->status === 'rejected')
+                            <div style="font-size:11px; color:#b91c1c; margin-top:3px;">Rejected: {{ $upload->rejection_reason }}</div>
+                        @endif
+                    </div>
+                    <div>
+                        @if($upload->proof_file_path)
+                            <a href="{{ route('tenant.finance.installment-challans.proof', $upload) }}" target="_blank" class="btn sm" style="background:#0f172a; padding:5px 9px; font-size:11px;">
+                                🖼️ View Pic / PDF
+                            </a>
+                        @endif
+                    </div>
+                </div>
+
+                @if($upload->status === 'proof_uploaded')
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; padding-top:8px; border-top:1px dashed #cbd5e1;">
+                        <form method="POST" action="{{ route('tenant.finance.installment-challans.approve', $upload) }}" style="display:flex; gap:5px; align-items:center; flex:1;">
+                            @csrf
+                            <input type="number" name="approved_amount" step="0.01" min="1" max="{{ max(1, (float)$upload->invoice?->balance) }}" value="{{ $upload->amount_to_pay }}" style="width:110px; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11.5px;" required>
+                            <button type="submit" class="btn green sm" style="padding:5px 10px; font-size:11px;">✅ Approve &amp; Record Paid</button>
+                        </form>
+                        <form method="POST" action="{{ route('tenant.finance.installment-challans.reject', $upload) }}" style="display:flex; gap:4px; align-items:center;">
+                            @csrf
+                            <input name="rejection_reason" placeholder="Reason if invalid" required style="width:130px; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                            <button type="submit" class="btn red sm" style="padding:5px 9px; font-size:11px;">❌ Reject</button>
+                        </form>
+                    </div>
+                @endif
+            </div>
+        @empty
+            <div style="text-align:center; padding:26px 12px; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:8px; color:var(--muted); font-size:12px;">
+                No pending paid challan uploads right now. When students upload a photo or PDF from <strong>My Fees</strong>, it appears here for verification.
+            </div>
+        @endforelse
+    </section>
+</div>
 
 <!-- SECTION 4: Invoices, Challans & Payments Ledger -->
 <section class="card" id="invoices">
@@ -522,6 +674,22 @@ function toggleQuickScope() {
                                 </form>
                             </details>
 
+                            <!-- Custom Installment Challan Generator -->
+                            <details style="margin-bottom:6px;">
+                                <summary style="font-size:11.5px; font-weight:700; color:#7c3aed; cursor:pointer;">✂️ Issue Custom Installment Challan</summary>
+                                <form method="POST" action="{{ route('tenant.finance.installment-challans.store', $invoice) }}" class="inline-action-box">
+                                    @csrf
+                                    <div style="margin-bottom:5px; font-size:10.5px; color:#475569;">
+                                        Balance: <strong>PKR {{ number_format($invoice->balance, 2) }}</strong>
+                                    </div>
+                                    <div style="display:flex; gap:4px; margin-bottom:5px;">
+                                        <input type="number" name="amount_to_pay" min="1" max="{{ $invoice->balance }}" step="0.01" value="{{ round($invoice->balance / 2, 2) }}" placeholder="Pay Now PKR" required style="flex:1; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                        <input name="installment_label" placeholder="Label (e.g. 1st Inst)" style="flex:1; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                    </div>
+                                    <button type="submit" class="btn sm" style="background:#7c3aed; width:100%; padding:5px; font-size:11px;">Generate Partial Challan</button>
+                                </form>
+                            </details>
+
                             <!-- Add Late Fine Form -->
                             <details style="margin-bottom:6px;">
                                 <summary style="font-size:11.5px; font-weight:700; color:var(--orange); cursor:pointer;">+ Add Fine / Late Surcharge</summary>
@@ -535,6 +703,20 @@ function toggleQuickScope() {
                                 </form>
                             </details>
                         @endif
+
+                        @foreach($invoice->installmentChallans as $ic)
+                            <div style="background:#eff6ff; border:1px solid #bfdbfe; padding:4px 8px; border-radius:4px; font-size:10.5px; margin-bottom:4px;">
+                                <strong>{{ $ic->voucher_number }}</strong> &bull; Pay Now: <strong>PKR {{ number_format((float)$ic->amount_to_pay, 2) }}</strong>
+                                <div class="table-sub">Rem After: PKR {{ number_format((float)$ic->remaining_after_payment, 2) }} &bull; {{ strtoupper(str_replace('_', ' ', $ic->status)) }}</div>
+                                <div style="display:flex; gap:6px; margin-top:2px;">
+                                    <a href="{{ route('tenant.finance.installment-challans.challan', $ic) }}" target="_blank" style="color:#1d4ed8; font-weight:700; font-size:10px; text-decoration:underline;">Print Challan</a>
+                                    <a href="{{ route('tenant.finance.installment-challans.challan', ['installmentChallan' => $ic, 'pdf' => 1]) }}" style="color:#0f172a; font-weight:700; font-size:10px; text-decoration:underline;">PDF</a>
+                                    @if($ic->proof_file_path)
+                                        <a href="{{ route('tenant.finance.installment-challans.proof', $ic) }}" target="_blank" style="color:#15803d; font-weight:700; font-size:10px; text-decoration:underline;">Proof</a>
+                                    @endif
+                                </div>
+                            </div>
+                        @endforeach
 
                         <!-- Payment Receipts -->
                         @foreach($invoice->payments as $payment)

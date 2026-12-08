@@ -54,7 +54,8 @@ else
   echo "[1/3] PostgreSQL (port 5433) is already running."
 fi
 
-# 2. Clear stale view cache & start Laravel server if needed
+# 2. Apply any pending tenant migrations, clear stale view cache & start Laravel server if needed
+php artisan nexus:migrate-tenant >/dev/null 2>&1 || true
 php artisan view:clear >/dev/null 2>&1 || true
 
 if lsof -i :8000 >/dev/null 2>&1; then

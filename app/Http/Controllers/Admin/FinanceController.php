@@ -8,8 +8,10 @@ use App\Models\AcademicSession;
 use App\Models\AcademicTerm;
 use App\Models\Cohort;
 use App\Models\FeeHead;
+use App\Models\FeeInstallmentChallan;
 use App\Models\FeeInvoice;
 use App\Models\FeeInvoiceAdjustment;
+use App\Models\FeeNotification;
 use App\Models\FeePayment;
 use App\Models\FeeRefund;
 use App\Models\FeeStructure;
@@ -18,10 +20,12 @@ use App\Models\Student;
 use App\Models\StudentFeeAssignment;
 use App\Models\StudentScholarship;
 use App\Support\FinanceAmounts;
+use App\Support\FinanceInstallmentService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -37,6 +41,7 @@ class FinanceController extends Controller
             'payments' => fn ($q) => $q->where('status', 'posted'),
             'payments.refunds',
             'adjustments',
+            'installmentChallans',
         ]);
 
         if ($request->filled('search')) {
@@ -156,6 +161,12 @@ class FinanceController extends Controller
             ->take(25)
             ->get();
 
+        $feeNotifications = FeeNotification::with('cohort')->latest()->get();
+        $pendingProofChallans = FeeInstallmentChallan::with(['student.user', 'student.cohort', 'invoice'])
+            ->whereIn('status', ['proof_uploaded', 'rejected'])
+            ->latest('proof_uploaded_at')
+            ->get();
+
         return view('admin.finance.index', [
             'heads' => FeeHead::orderBy('name')->get(),
             'structures' => FeeStructure::with(['items.feeHead', 'installments'])->latest()->get(),
@@ -165,6 +176,8 @@ class FinanceController extends Controller
             'academicTerms' => AcademicTerm::with(['program', 'session'])->orderBy('program_id')->orderBy('semester_number')->get(),
             'academicClasses' => AcademicClass::with(['program', 'term'])->where('status', 'active')->orderBy('class_code')->get(),
             'recentFines' => $recentFines,
+            'feeNotifications' => $feeNotifications,
+            'pendingProofChallans' => $pendingProofChallans,
             'invoices' => (clone $query)->latest()->paginate(30)->withQueryString(),
             'financeFilters' => $filters,
             'challanSetting' => FinanceChallanSetting::current($request->attributes->get('tenant')?->name),
@@ -888,6 +901,22 @@ class FinanceController extends Controller
      */
     public function challan(Request $request, FeeInvoice $invoice)
     {
+        return $this->renderChallanView($request, $invoice);
+    }
+
+    /**
+     * View or download a 3-copy bank challan for a specific custom installment amount.
+     */
+    public function installmentChallanPrint(Request $request, FeeInstallmentChallan $installmentChallan)
+    {
+        return $this->renderChallanView($request, $installmentChallan->invoice, $installmentChallan);
+    }
+
+    private function renderChallanView(
+        Request $request,
+        FeeInvoice $invoice,
+        ?FeeInstallmentChallan $installmentChallan = null
+    ) {
         $invoice->load([
             'student.user', 'student.cohort', 'student.program',
             'items.feeHead', 'installment', 'payments', 'adjustments',
@@ -896,21 +925,23 @@ class FinanceController extends Controller
         $college = request()->attributes->get('tenant');
         $challanSetting = FinanceChallanSetting::current($college?->name);
 
-        if ($request->query('pdf') === '1') {
-            $pdf = Pdf::loadView('admin.finance.challan', [
-                'college' => $college,
-                'invoice' => $invoice,
-                'challanSetting' => $challanSetting,
-            ])->setPaper('a4', 'landscape');
-
-            return $pdf->download("challan-{$invoice->invoice_number}.pdf");
-        }
-
-        return view('admin.finance.challan', [
+        $viewData = [
             'college' => $college,
             'invoice' => $invoice,
             'challanSetting' => $challanSetting,
-        ]);
+            'installmentChallan' => $installmentChallan,
+        ];
+
+        if ($request->query('pdf') === '1') {
+            $pdf = Pdf::loadView('admin.finance.challan', $viewData)->setPaper('a4', 'landscape');
+            $filename = $installmentChallan
+                ? "challan-{$installmentChallan->voucher_number}.pdf"
+                : "challan-{$invoice->invoice_number}.pdf";
+
+            return $pdf->download($filename);
+        }
+
+        return view('admin.finance.challan', $viewData);
     }
 
     /**
@@ -1144,6 +1175,135 @@ class FinanceController extends Controller
         return back()->with(
             'status',
             "Fine added for {$student->user->name}: PKR ".number_format($amount, 2)." ({$description}) · Challan {$invoiceNumber}."
+        );
+    }
+
+    /**
+     * Publish a website-wide fee notification banner for students.
+     */
+    public function storeNotification(Request $request)
+    {
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:160'],
+            'message' => ['required', 'string', 'max:2000'],
+            'audience' => ['required', 'in:all,unpaid,cohort'],
+            'cohort_id' => ['nullable', 'integer', 'exists:tenant.cohorts,id'],
+            'due_date' => ['nullable', 'date'],
+        ]);
+
+        if ($data['audience'] === 'cohort' && empty($data['cohort_id'])) {
+            return back()->withErrors(['cohort_id' => 'Please choose a batch/cohort for this notification.']);
+        }
+
+        FeeNotification::create([
+            'title' => trim($data['title']),
+            'message' => trim($data['message']),
+            'audience' => $data['audience'],
+            'cohort_id' => $data['audience'] === 'cohort' ? (int) $data['cohort_id'] : null,
+            'due_date' => $data['due_date'] ?? null,
+            'is_active' => true,
+            'created_by' => Auth::guard('tenant')->id(),
+        ]);
+
+        return back()->with('status', 'Website fee notification published to students.');
+    }
+
+    public function toggleNotification(FeeNotification $feeNotification)
+    {
+        $feeNotification->update(['is_active' => ! $feeNotification->is_active]);
+
+        return back()->with(
+            'status',
+            $feeNotification->is_active ? 'Fee notification activated.' : 'Fee notification paused.'
+        );
+    }
+
+    public function destroyNotification(FeeNotification $feeNotification)
+    {
+        $feeNotification->delete();
+
+        return back()->with('status', 'Fee notification removed.');
+    }
+
+    /**
+     * Create a custom installment challan on behalf of a student for the exact amount payable now.
+     */
+    public function createInstallmentChallan(Request $request, FeeInvoice $invoice)
+    {
+        $data = $request->validate([
+            'amount_to_pay' => ['required', 'numeric', 'min:1'],
+            'installment_label' => ['nullable', 'string', 'max:120'],
+            'due_date' => ['nullable', 'date'],
+        ]);
+
+        $challan = FinanceInstallmentService::createInstallmentChallan(
+            $invoice,
+            (float) $data['amount_to_pay'],
+            $data['installment_label'] ?? null,
+            $data['due_date'] ?? null,
+            Auth::guard('tenant')->id()
+        );
+
+        return back()->with(
+            'status',
+            "Custom installment challan {$challan->voucher_number} generated for PKR "
+            .number_format((float) $challan->amount_to_pay, 2)
+            .' (Remaining after payment: PKR '
+            .number_format((float) $challan->remaining_after_payment, 2).').'
+        );
+    }
+
+    /**
+     * View or download a student's uploaded paid challan picture or PDF.
+     */
+    public function downloadInstallmentProof(FeeInstallmentChallan $installmentChallan)
+    {
+        abort_unless(
+            $installmentChallan->proof_file_path && Storage::disk('local')->exists($installmentChallan->proof_file_path),
+            404
+        );
+
+        return Storage::disk('local')->response($installmentChallan->proof_file_path);
+    }
+
+    /**
+     * Approve uploaded paid challan proof and record payment receipt against the parent invoice.
+     */
+    public function approveInstallmentProof(Request $request, FeeInstallmentChallan $installmentChallan)
+    {
+        $data = $request->validate([
+            'approved_amount' => ['nullable', 'numeric', 'min:1'],
+        ]);
+
+        $payment = FinanceInstallmentService::approveProof(
+            $installmentChallan,
+            Auth::guard('tenant')->id(),
+            isset($data['approved_amount']) ? (float) $data['approved_amount'] : null
+        );
+
+        return back()->with(
+            'status',
+            "Verified paid challan {$installmentChallan->voucher_number}. Receipt {$payment->receipt_number} recorded for PKR "
+            .number_format((float) $payment->amount, 2).'.'
+        );
+    }
+
+    public function rejectInstallmentProof(Request $request, FeeInstallmentChallan $installmentChallan)
+    {
+        $data = $request->validate([
+            'rejection_reason' => ['required', 'string', 'max:255'],
+        ]);
+
+        $installmentChallan->update([
+            'status' => 'rejected',
+            'verified_by' => Auth::guard('tenant')->id(),
+            'verified_at' => now(),
+            'rejection_reason' => trim($data['rejection_reason']),
+        ]);
+
+        return back()->with(
+            'status',
+            "Marked proof for {$installmentChallan->voucher_number} as rejected so student can re-upload."
         );
     }
 }
