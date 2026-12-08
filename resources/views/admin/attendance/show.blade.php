@@ -65,6 +65,11 @@
                         <span class="stat-pill p">Present: <span id="cntP">{{ $records->where('status', 'present')->count() }}</span></span>
                         <span class="stat-pill a">Absent: <span id="cntA">{{ $records->where('status', 'absent')->count() }}</span></span>
                         <span class="stat-pill l">Late: <span id="cntL">{{ $records->where('status', 'late')->count() }}</span></span>
+                        @if($records->isNotEmpty())
+                            <span class="stat-pill" style="background:#eff6ff;color:#1d4ed8;">✅ Uploaded &amp; Live ({{ $records->count() }}/{{ $students->count() }})</span>
+                        @else
+                            <span class="stat-pill l">⏳ Pending — Tap Save &amp; Upload</span>
+                        @endif
                     </div>
                 </div>
                 @if($attendanceSession->status === 'open' && $students->isNotEmpty())
@@ -123,8 +128,9 @@
                     </div>
 
                     @if($attendanceSession->status === 'open')
-                        <div style="margin-top:16px;">
-                            <button type="submit" class="btn green" style="font-size:14px;padding:11px 22px;">💾 Save Attendance</button>
+                        <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                            <button type="submit" name="after_save" value="stay" class="btn green" style="font-size:14px;padding:11px 20px;">💾 Save &amp; Upload Attendance</button>
+                            <button type="submit" name="after_save" value="close" class="btn" style="background:#0f172a;font-size:13.5px;padding:11px 18px;">✅ Save, Upload &amp; Finish Session</button>
                         </div>
                     @endif
                 </form>

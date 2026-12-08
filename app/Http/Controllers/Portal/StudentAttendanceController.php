@@ -123,17 +123,52 @@ class StudentAttendanceController extends Controller
             ->with('status', "Attendance recorded as {$status}.");
     }
 
-    public function history()
+    public function history(Request $request)
     {
         $user = Auth::guard('tenant')->user();
         $student = Student::where('user_id', $user->id)->firstOrFail();
+        $selectedTermId = $request->integer('academic_term_id') ?: null;
+
+        $semesterSummary = DB::connection('tenant')
+            ->table('attendance_records as ar')
+            ->join('attendance_sessions as ats', 'ats.id', '=', 'ar.attendance_session_id')
+            ->join('course_offerings as co', 'co.id', '=', 'ats.course_offering_id')
+            ->join('academic_terms as at', 'at.id', '=', 'co.academic_term_id')
+            ->leftJoin('programs as prog', 'prog.id', '=', 'at.program_id')
+            ->where('ar.student_id', $student->id)
+            ->select(
+                'at.id as term_id',
+                'at.semester_number',
+                'prog.code as program_code',
+                'prog.name as program_name'
+            )
+            ->selectRaw('COUNT(ar.id) as total')
+            ->selectRaw("SUM(CASE WHEN ar.status IN ('present', 'late') THEN 1 ELSE 0 END) as attended")
+            ->selectRaw("SUM(CASE WHEN ar.status = 'absent' THEN 1 ELSE 0 END) as absent")
+            ->selectRaw("SUM(CASE WHEN ar.status = 'late' THEN 1 ELSE 0 END) as late")
+            ->groupBy('at.id', 'at.semester_number', 'prog.code', 'prog.name')
+            ->orderBy('at.semester_number')
+            ->get()
+            ->map(function ($row) {
+                $row->total = (int) $row->total;
+                $row->attended = (int) $row->attended;
+                $row->absent = (int) $row->absent;
+                $row->late = (int) $row->late;
+                $row->rate = $row->total > 0 ? round(($row->attended / $row->total) * 100, 1) : 0;
+
+                return $row;
+            });
 
         $records = AttendanceRecord::with([
             'session.offering.subject',
+            'session.offering.term.program',
         ])->where('student_id', $student->id)
-            ->latest()->paginate(30);
+            ->when($selectedTermId, fn ($q) => $q->whereHas('session.offering', fn ($oq) =>
+                $oq->where('academic_term_id', $selectedTermId)
+            ))
+            ->latest()->paginate(30)->withQueryString();
 
-        return view('portal.attendance.history', compact('student', 'records'));
+        return view('portal.attendance.history', compact('student', 'records', 'semesterSummary', 'selectedTermId'));
     }
 
     private function verifyToken(AttendanceSession $session, string $token): void

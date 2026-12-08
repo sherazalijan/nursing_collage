@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AcademicTerm;
 use App\Models\AttendanceRecord;
 use App\Models\AttendanceSession;
 use App\Models\BiometricDevice;
@@ -19,22 +20,60 @@ use Illuminate\Validation\ValidationException;
 
 class AttendanceController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         $user = Auth::guard('tenant')->user();
         $admin = $user->hasRole('college_admin');
+        $selectedTermId = $request->integer('academic_term_id') ?: null;
+
+        $terms = AcademicTerm::with(['program', 'session'])
+            ->orderBy('program_id')
+            ->orderBy('semester_number')
+            ->get();
 
         $offerings = CourseOffering::with(['subject', 'term.program'])
-            ->when(!$admin, fn ($q) => $q->whereHas('teachers', fn ($t) =>
+            ->when(! $admin, fn ($q) => $q->whereHas('teachers', fn ($t) =>
                 $t->where('users.id', $user->id)
-            ))->get();
+            ))
+            ->when($selectedTermId, fn ($q) => $q->where('academic_term_id', $selectedTermId))
+            ->get();
 
-        $sessions = AttendanceSession::with(['offering.subject', 'cohort'])
-            ->when(!$admin, fn ($q) => $q->whereHas('offering.teachers', fn ($t) =>
+        $sessions = AttendanceSession::with([
+            'offering.subject',
+            'offering.term.program',
+            'offering.term.session',
+            'cohort',
+        ])
+            ->withCount('records')
+            ->when(! $admin, fn ($q) => $q->whereHas('offering.teachers', fn ($t) =>
                 $t->where('users.id', $user->id)
-            ))->latest()->limit(50)->get();
+            ))
+            ->when($selectedTermId, fn ($q) => $q->whereHas('offering', fn ($oq) =>
+                $oq->where('academic_term_id', $selectedTermId)
+            ))
+            ->latest('attendance_date')
+            ->latest('id')
+            ->limit(100)
+            ->get();
 
-        return view('admin.attendance.index', compact('offerings', 'sessions'));
+        $sessionsBySemester = $sessions->groupBy(function ($session) {
+            $term = $session->offering?->term;
+            if (! $term) {
+                return 'Other / General';
+            }
+            $prog = $term->program?->code ?? $term->program?->name ?? 'Program';
+            $sessName = $term->session?->name ? " ({$term->session->name})" : '';
+
+            return "{$prog} · Semester {$term->semester_number}{$sessName}";
+        });
+
+        return view('admin.attendance.index', compact(
+            'offerings',
+            'sessions',
+            'sessionsBySemester',
+            'terms',
+            'selectedTermId'
+        ));
     }
 
     public function store(Request $request)
@@ -157,6 +196,7 @@ class AttendanceController extends Controller
             'records.*' => ['required', 'in:present,late,absent,excused'],
             'remarks' => ['nullable', 'array'],
             'remarks.*' => ['nullable', 'string', 'max:1000'],
+            'after_save' => ['nullable', 'in:stay,close'],
         ]);
 
         $students = $this->enrolledStudents($session);
@@ -242,9 +282,27 @@ class AttendanceController extends Controller
                     ]
                 );
             }
+
+            if (($data['after_save'] ?? 'stay') === 'close') {
+                $session->update([
+                    'status' => 'closed',
+                    'qr_token_hash' => null,
+                    'qr_expires_at' => null,
+                ]);
+            }
         });
 
-        return back()->with('status', 'Attendance saved.');
+        $counts = collect($data['records'])->countBy();
+        $pCount = $counts->get('present', 0);
+        $lCount = $counts->get('late', 0);
+        $aCount = $counts->get('absent', 0);
+
+        $closedNote = ($data['after_save'] ?? 'stay') === 'close' ? ' Session closed.' : '';
+
+        return back()->with(
+            'status',
+            "Attendance saved & uploaded directly ({$pCount} Present, {$lCount} Late, {$aCount} Absent) — live in semester reports.{$closedNote}"
+        );
     }
 
     public function syncBiometric(int $id)

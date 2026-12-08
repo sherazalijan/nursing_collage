@@ -122,8 +122,13 @@
                         </tbody>
                     </table>
                 </div>
-                <div style="margin-top:16px;">
-                    <button type="submit" class="btn green" style="font-size:14px;padding:11px 22px;">💾 Save Faculty Attendance</button>
+                <div style="margin-top:16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                    <button type="submit" class="btn green" style="font-size:14px;padding:11px 22px;">💾 Save &amp; Upload Faculty Attendance</button>
+                    @if(($todayAttendanceByStaff ?? collect())->isNotEmpty())
+                        <span style="background:#dcfce7;color:#15803d;font-size:12px;font-weight:700;padding:6px 12px;border-radius:999px;">
+                            ✅ Uploaded &amp; Live ({{ ($todayAttendanceByStaff ?? collect())->count() }}/{{ ($activeStaff ?? $staff)->count() }} marked)
+                        </span>
+                    @endif
                 </div>
             </form>
         @endif

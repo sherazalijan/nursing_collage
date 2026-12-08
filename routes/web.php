@@ -1031,7 +1031,7 @@ Route::middleware([
 Route::middleware([
     ResolveTenant::class,
     EnsureTenantAuthenticated::class,
-    EnsureTenantRole::class.':college_admin,principal,hod,inspector',
+    EnsureTenantRole::class.':college_admin,principal,hod,inspector,teacher,clinical_instructor',
 ])->prefix('admin/attendance/analytics')
     ->name('tenant.admin.attendance.analytics.')
     ->group(function () {
@@ -1048,7 +1048,7 @@ Route::middleware([
 Route::middleware([
     ResolveTenant::class,
     EnsureTenantAuthenticated::class,
-    EnsureTenantRole::class.':college_admin,principal,hod,inspector',
+    EnsureTenantRole::class.':college_admin,principal,hod,inspector,teacher,clinical_instructor',
 ])->prefix('admin/attendance/analytics')
     ->name('tenant.admin.attendance.analytics.')
     ->group(function () {

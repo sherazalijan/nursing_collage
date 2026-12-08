@@ -1274,6 +1274,60 @@ class BulkClassAndChallanCustomizationTest extends TestCase
             ->postJson("http://demo.test/attendance/sessions/{$session->id}/qr");
         $qrRes->assertOk()->assertJsonStructure(['scan_url', 'valid_for_seconds']);
 
+        // 3b. Attendance index groups sessions Semester-wise & shows uploaded count
+        $attIdx = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher1, 'tenant')
+            ->get('http://demo.test/attendance');
+        $attIdx->assertOk()
+            ->assertSee('Semester 1')
+            ->assertSee('2 uploaded');
+
+        // 3c. Teacher/Admin views Semester-wise analytics & full detailed Low Attendance list (Bilal = 0% < 75%)
+        $anaRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher1, 'tenant')
+            ->get("http://demo.test/admin/attendance/analytics?academic_term_id={$classA->academic_term_id}&threshold=75");
+        $anaRes->assertOk()
+            ->assertSee('Semester-Wise Attendance')
+            ->assertSee('Full List of Students With Low Attendance')
+            ->assertSee('Bilal Ahmed')
+            ->assertSee('Semester 1');
+
+        // 3d. Low-only printable list and CSV contain Bilal Ahmed (0%) and exclude Ayesha Khan (100%)
+        $lowPrint = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher1, 'tenant')
+            ->get("http://demo.test/admin/attendance/analytics/print?academic_term_id={$classA->academic_term_id}&threshold=75&low_only=1");
+        $lowPrint->assertOk()
+            ->assertSee('Bilal Ahmed')
+            ->assertDontSee('Ayesha Khan');
+
+        $lowCsv = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher1, 'tenant')
+            ->get("http://demo.test/admin/attendance/analytics/export?academic_term_id={$classA->academic_term_id}&threshold=75&low_only=1");
+        $lowCsv->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8');
+
+        // 3e. Student portal shows Semester-wise attendance standing
+        $stuPortalRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($stuUser1, 'tenant')
+            ->get('http://demo.test/my/attendance');
+        $this->assertSame(200, $stuPortalRes->status(), 'Redirected to: '.($stuPortalRes->headers->get('Location') ?? 'none'));
+        $stuPortalRes->assertSee('Semester-Wise Attendance Standing')
+            ->assertSee('Semester 1')
+            ->assertSee('100%');
+
+        // 3f. Teacher saves & uploads with after_save=close in 1 click
+        $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($teacher1, 'tenant')
+            ->post("http://demo.test/attendance/sessions/{$session->id}/manual", [
+                'after_save' => 'close',
+                'records' => [
+                    $stu1->id => 'present',
+                    $stu2->id => 'absent',
+                ],
+            ])
+            ->assertSessionHas('status');
+        $this->assertSame('closed', $session->fresh()->status);
+
         // 4. Faculty / Staff Attendance (Manual P/A switches + Biometric shortcut)
         $staff1 = StaffProfile::create([
             'user_id' => $teacher1->id,
