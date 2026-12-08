@@ -62,10 +62,23 @@
 <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:10px;">
         <h2 style="font-size:16px; font-weight:700; margin:0; color:#0f172a;">Semester Fee Challans, Installments &amp; Paid Proof Uploads</h2>
-        <span style="font-size:12px; color:#64748b;">Print full challan or generate a custom installment challan, then upload your paid challan image/PDF</span>
+        <span style="font-size:12px; color:#64748b;">Open any semester folder to view challans, generate custom installment challans, or upload paid proof</span>
     </div>
 
-    @forelse($invoices as $invoice)
+    @forelse($invoicesBySemester as $semesterGroup)
+        <details open style="margin-bottom:18px; border:1px solid #cbd5e1; border-radius:10px; overflow:hidden; background:#fff;">
+            <summary style="cursor:pointer; padding:12px 16px; background:#f1f5f9; font-weight:700; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <span>📁 {{ $semesterGroup['label'] }}</span>
+                <span style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:12px;">
+                    <span class="pill" style="background:#e0f2fe; color:#0369a1;">Billed: PKR {{ number_format($semesterGroup['billed'], 2) }}</span>
+                    <span class="pill" style="background:#dcfce7; color:#15803d;">Paid: PKR {{ number_format($semesterGroup['paid'], 2) }}</span>
+                    <span class="pill" style="background:{{ $semesterGroup['outstanding'] > 0 ? '#fee2e2' : '#dcfce7' }}; color:{{ $semesterGroup['outstanding'] > 0 ? '#b91c1c' : '#15803d' }};">
+                        Due: PKR {{ number_format($semesterGroup['outstanding'], 2) }}
+                    </span>
+                </span>
+            </summary>
+            <div style="padding:14px;">
+        @foreach($semesterGroup['invoices'] as $invoice)
         <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:18px; margin-bottom:18px;">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; border-bottom:1px solid #e2e8f0; padding-bottom:12px; margin-bottom:12px;">
                 <div>
@@ -301,6 +314,9 @@
                 </div>
             @endif
         </div>
+        @endforeach
+            </div>
+        </details>
     @empty
         <div style="text-align:center; padding:40px; color:#64748b;">
             <div style="font-size:32px; margin-bottom:8px;">💳</div>

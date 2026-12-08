@@ -22,7 +22,15 @@ class StudentFinanceController extends Controller
 
         abort_unless($user->hasRole('student'), 403);
 
-        $student = Student::with(['user', 'cohort', 'program'])
+        $student = Student::with([
+            'user',
+            'cohort',
+            'program',
+            'enrollments.term.program',
+            'enrollments.term.session',
+            'classMemberships.academicClass.term.program',
+            'classMemberships.academicClass.term.session',
+        ])
             ->where('user_id', $user->id)
             ->firstOrFail();
 
@@ -31,11 +39,65 @@ class StudentFinanceController extends Controller
         ])->where('student_id', $student->id)
             ->latest()->get();
 
+        $programTerms = \App\Models\AcademicTerm::with(['program', 'session'])
+            ->when($student->program_id, fn ($q) => $q->where('program_id', $student->program_id))
+            ->orderBy('semester_number')
+            ->get();
+
+        $fallbackTerm = $student->enrollments->sortByDesc('id')->first()?->term
+            ?? $student->classMemberships->where('status', 'active')->first()?->academicClass?->term;
+
+        $invoicesBySemester = $invoices
+            ->groupBy(function ($invoice) use ($programTerms, $fallbackTerm) {
+                $haystack = trim(($invoice->challan_type ?? '').' '.($invoice->installment?->label ?? '').' '.($invoice->notes ?? ''));
+                if (preg_match('/\bsemester\s+(\d+)\b/i', $haystack, $m)) {
+                    $semNum = (int) $m[1];
+                    $matched = $programTerms->firstWhere('semester_number', $semNum);
+
+                    return $matched ? ('term-'.$matched->id) : ('sem-'.$semNum);
+                }
+
+                return $fallbackTerm ? ('term-'.$fallbackTerm->id) : 'general';
+            })
+            ->map(function ($group, $key) use ($programTerms, $fallbackTerm) {
+                if (str_starts_with((string) $key, 'term-')) {
+                    $termId = (int) substr((string) $key, 5);
+                    $term = $programTerms->firstWhere('id', $termId) ?? $fallbackTerm;
+                    $label = $term
+                        ? (($term->program?->code ?? $term->program?->name ?? 'Program').' · Semester '.$term->semester_number.($term->session ? ' ('.$term->session->name.')' : ''))
+                        : 'Semester Fee';
+                    $sortOrder = (int) ($term?->semester_number ?? 999);
+                } elseif (str_starts_with((string) $key, 'sem-')) {
+                    $semNum = (int) substr((string) $key, 4);
+                    $label = ($programTerms->first()?->program?->code ?? 'Program')." · Semester {$semNum}";
+                    $sortOrder = $semNum;
+                } else {
+                    $label = 'General / Other Fee Challans';
+                    $sortOrder = 9999;
+                }
+
+                $billed = round((float) $group->sum('total_amount'), 2);
+                $paid = round((float) $group->sum(fn ($i) => (float) $i->paid_amount), 2);
+                $outstanding = max(0, round($billed - $paid, 2));
+
+                return [
+                    'sort_order' => $sortOrder,
+                    'label' => $label,
+                    'billed' => $billed,
+                    'paid' => $paid,
+                    'outstanding' => $outstanding,
+                    'invoices' => $group->values(),
+                ];
+            })
+            ->sortBy('sort_order')
+            ->values();
+
         $feeNotifications = FeeNotification::activeForStudent($student);
 
         return view('portal.finance.student', compact(
             'student',
             'invoices',
+            'invoicesBySemester',
             'feeNotifications'
         ));
     }

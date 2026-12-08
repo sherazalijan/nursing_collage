@@ -18,8 +18,9 @@ class AcademicClassController extends Controller
     public function index(Request $request)
     {
         $db = $this->db();
+        $selectedTermId = $request->integer('academic_term_id') ?: null;
 
-        $classes = $db->table('academic_classes as c')
+        $classesQuery = $db->table('academic_classes as c')
             ->join('programs as p', 'p.id', '=', 'c.program_id')
             ->join('academic_terms as t', 't.id', '=', 'c.academic_term_id')
             ->leftJoin('academic_sessions as s', 's.id', '=', 't.academic_session_id')
@@ -27,10 +28,12 @@ class AcademicClassController extends Controller
             ->select(
                 'c.*',
                 'p.name as program_name',
+                'p.code as program_code',
                 't.semester_number',
                 's.name as session_name',
                 'h.name as cohort_name'
             )
+            ->when($selectedTermId, fn ($q) => $q->where('c.academic_term_id', $selectedTermId))
             ->when($request->filled('search'), function ($query) use ($request, $db) {
                 $search = trim($request->search);
                 $like = $db->getDriverName() === 'pgsql' ? 'ilike' : 'like';
@@ -42,16 +45,30 @@ class AcademicClassController extends Controller
             })
             ->orderBy('p.name')
             ->orderBy('t.semester_number')
-            ->orderBy('c.section')
-            ->paginate(20)
-            ->withQueryString();
+            ->orderBy('c.section');
+
+        $classes = $classesQuery->paginate(50)->withQueryString();
+
+        $countsByClass = $db->table('academic_class_memberships')
+            ->where('status', 'active')
+            ->selectRaw('academic_class_id, COUNT(*) as cnt')
+            ->groupBy('academic_class_id')
+            ->pluck('cnt', 'academic_class_id');
 
         foreach ($classes as $class) {
-            $class->student_count = $db->table('academic_class_memberships')
-                ->where('academic_class_id', $class->id)
-                ->where('status', 'active')
-                ->count();
+            $class->student_count = (int) ($countsByClass->get($class->id) ?? 0);
         }
+
+        $classesBySemester = $classes->getCollection()->groupBy(function ($class) {
+            $prog = $class->program_code ?: $class->program_name;
+            $sess = $class->session_name ? " ({$class->session_name})" : '';
+
+            return "{$prog} · Semester {$class->semester_number}{$sess}";
+        })->map(fn ($group, $label) => [
+            'label' => $label,
+            'classes' => $group->values(),
+            'total_students' => $group->sum('student_count'),
+        ])->values();
 
         $programs = $db->table('programs')->where('status', 'active')->orderBy('name')->get();
 
@@ -112,7 +129,8 @@ class AcademicClassController extends Controller
             ->get();
 
         return view('admin.academics.classes', compact(
-            'classes', 'programs', 'terms', 'cohorts', 'teachers',
+            'classes', 'classesBySemester', 'selectedTermId',
+            'programs', 'terms', 'cohorts', 'teachers',
             'selectedClass', 'roster', 'availableStudents'
         ));
     }

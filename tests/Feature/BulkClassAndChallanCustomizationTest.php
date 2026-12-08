@@ -11,18 +11,23 @@ use App\Models\AssessmentMark;
 use App\Models\AttendanceRecord;
 use App\Models\AttendanceSession;
 use App\Models\BiometricPunchLog;
+use App\Models\ClinicalRotation;
 use App\Models\Cohort;
 use App\Models\College;
 use App\Models\CollegeDomain;
 use App\Models\CourseOffering;
+use App\Models\CourseResult;
 use App\Models\Department;
 use App\Models\FeeHead;
 use App\Models\FeeInvoice;
 use App\Models\FeeInvoiceAdjustment;
 use App\Models\FeeStructure;
 use App\Models\FinanceChallanSetting;
+use App\Models\HospitalSite;
+use App\Models\HospitalWard;
 use App\Models\Program;
 use App\Models\Role;
+use App\Models\Room;
 use App\Models\StaffAttendance;
 use App\Models\StaffProfile;
 use App\Models\Student;
@@ -34,6 +39,7 @@ use App\Models\SuperAdmin;
 use App\Models\TeacherAssignment;
 use App\Models\TenantDatabase;
 use App\Models\TenantUser;
+use App\Models\TimetableEntry;
 use App\Services\Tenancy\TenantConnectionManager;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
@@ -1368,6 +1374,284 @@ class BulkClassAndChallanCustomizationTest extends TestCase
 
         $this->assertSame('present', StaffAttendance::where('staff_profile_id', $staff1->id)->whereDate('attendance_date', $today)->value('status'));
         $this->assertSame('absent', StaffAttendance::where('staff_profile_id', $staff2->id)->whereDate('attendance_date', $today)->value('status'));
+    }
+
+    public function test_semester_wise_folders_and_cumulative_multi_semester_rollup_across_modules(): void
+    {
+        $college = $this->createCollege('Demo College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('Admin Demo', 'admin.demo10', 'college_admin');
+        $teacher = $this->createTenantUser('Instructor Khan', 'teacher10', 'teacher');
+        $studentUser = $this->createTenantUser('Sara Student', 'bsn-s10', 'student');
+
+        [$classA, $classB] = $this->createAcademicClasses($admin->id);
+        $term1 = AcademicTerm::findOrFail($classA->academic_term_id);
+        $program = Program::findOrFail($classA->program_id);
+        $cohort = Cohort::findOrFail($classA->cohort_id);
+        $session = AcademicSession::findOrFail($term1->academic_session_id);
+
+        $term2 = AcademicTerm::create([
+            'program_id' => $program->id,
+            'academic_session_id' => $session->id,
+            'semester_number' => 2,
+            'starts_on' => '2025-07-01',
+            'ends_on' => '2025-12-31',
+            'status' => 'active',
+        ]);
+
+        $classSem2 = AcademicClass::create([
+            'class_code' => 'BSN-2025-S2-A',
+            'name' => 'BSN Semester 2 — Section A',
+            'program_id' => $program->id,
+            'academic_term_id' => $term2->id,
+            'cohort_id' => $cohort->id,
+            'section' => 'A',
+            'capacity' => 60,
+            'status' => 'active',
+            'created_by' => $admin->id,
+        ]);
+
+        $student = Student::create([
+            'user_id' => $studentUser->id,
+            'program_id' => $program->id,
+            'cohort_id' => $cohort->id,
+            'admission_date' => '2025-01-10',
+            'academic_status' => 'active',
+        ]);
+
+        AcademicClassMembership::create([
+            'academic_class_id' => $classA->id,
+            'student_id' => $student->id,
+            'joined_on' => now()->toDateString(),
+            'status' => 'active',
+            'assigned_by' => $admin->id,
+        ]);
+        AcademicClassMembership::create([
+            'academic_class_id' => $classSem2->id,
+            'student_id' => $student->id,
+            'joined_on' => now()->toDateString(),
+            'status' => 'active',
+            'assigned_by' => $admin->id,
+        ]);
+
+        StudentEnrollment::create([
+            'student_id' => $student->id,
+            'academic_term_id' => $term1->id,
+            'enrolled_at' => now()->toDateString(),
+            'status' => 'active',
+        ]);
+        StudentEnrollment::create([
+            'student_id' => $student->id,
+            'academic_term_id' => $term2->id,
+            'enrolled_at' => now()->toDateString(),
+            'status' => 'active',
+        ]);
+
+        $subject1 = Subject::create([
+            'code' => 'ANAT-101',
+            'name' => 'Anatomy I',
+            'credit_hours' => 3,
+            'delivery_type' => 'theory',
+        ]);
+        $subject2 = Subject::create([
+            'code' => 'PHARM-201',
+            'name' => 'Pharmacology II',
+            'credit_hours' => 3,
+            'delivery_type' => 'theory',
+        ]);
+
+        $offering1 = CourseOffering::create([
+            'academic_term_id' => $term1->id,
+            'subject_id' => $subject1->id,
+            'section' => 'A',
+            'offering_code' => 'BSN-S1-ANAT',
+            'status' => 'active',
+        ]);
+        $offering2 = CourseOffering::create([
+            'academic_term_id' => $term2->id,
+            'subject_id' => $subject2->id,
+            'section' => 'A',
+            'offering_code' => 'BSN-S2-PHARM',
+            'status' => 'active',
+        ]);
+
+        CourseResult::create([
+            'course_offering_id' => $offering1->id,
+            'student_id' => $student->id,
+            'total_marks' => 80,
+            'total_possible' => 100,
+            'percentage' => 80,
+            'grade' => 'A',
+            'grade_points' => 3.7,
+            'is_pass' => true,
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+        CourseResult::create([
+            'course_offering_id' => $offering2->id,
+            'student_id' => $student->id,
+            'total_marks' => 90,
+            'total_possible' => 100,
+            'percentage' => 90,
+            'grade' => 'A+',
+            'grade_points' => 4.0,
+            'is_pass' => true,
+            'status' => 'published',
+            'published_at' => now(),
+        ]);
+
+        $room = Room::create([
+            'code' => 'LH-1',
+            'name' => 'Lecture Hall 1',
+            'capacity' => 60,
+            'room_type' => 'classroom',
+            'status' => 'active',
+        ]);
+        TimetableEntry::create([
+            'course_offering_id' => $offering1->id,
+            'cohort_id' => $cohort->id,
+            'teacher_user_id' => $teacher->id,
+            'room_id' => $room->id,
+            'day_of_week' => 1,
+            'starts_at' => '09:00',
+            'ends_at' => '10:00',
+            'status' => 'published',
+        ]);
+        TimetableEntry::create([
+            'course_offering_id' => $offering2->id,
+            'cohort_id' => $cohort->id,
+            'teacher_user_id' => $teacher->id,
+            'room_id' => $room->id,
+            'day_of_week' => 2,
+            'starts_at' => '11:00',
+            'ends_at' => '12:00',
+            'status' => 'published',
+        ]);
+
+        $site = HospitalSite::create(['code' => 'KTH-01', 'name' => 'City Teaching Hospital', 'status' => 'active']);
+        $ward = HospitalWard::create(['hospital_site_id' => $site->id, 'code' => 'ICU-A', 'name' => 'Surgical ICU', 'capacity' => 20, 'status' => 'active']);
+        ClinicalRotation::create([
+            'code' => 'ROT-S2-01',
+            'course_offering_id' => $offering2->id,
+            'cohort_id' => $cohort->id,
+            'hospital_site_id' => $site->id,
+            'hospital_ward_id' => $ward->id,
+            'starts_on' => '2025-08-01',
+            'ends_on' => '2025-08-30',
+            'max_students' => 10,
+            'required_hours' => 40,
+            'status' => 'active',
+        ]);
+
+        $feeStructure = FeeStructure::create([
+            'code' => 'BSN-TUITION',
+            'name' => 'BSN Semester Tuition',
+            'status' => 'active',
+            'created_by' => $admin->id,
+        ]);
+        $assignment = StudentFeeAssignment::create([
+            'student_id' => $student->id,
+            'fee_structure_id' => $feeStructure->id,
+            'academic_session_id' => $session->id,
+            'assigned_by' => $admin->id,
+            'status' => 'active',
+        ]);
+
+        $invoiceSem1 = FeeInvoice::create([
+            'student_fee_assignment_id' => $assignment->id,
+            'student_id' => $student->id,
+            'invoice_number' => 'INV-S1-001',
+            'challan_type' => 'Semester 1 Tuition Fee',
+            'issue_date' => '2025-01-15',
+            'due_date' => '2025-02-15',
+            'subtotal' => 25000,
+            'discount_amount' => 0,
+            'fine_amount' => 0,
+            'total_amount' => 25000,
+            'status' => 'unpaid',
+            'created_by' => $admin->id,
+        ]);
+        $invoiceSem2 = FeeInvoice::create([
+            'student_fee_assignment_id' => $assignment->id,
+            'student_id' => $student->id,
+            'invoice_number' => 'INV-S2-001',
+            'challan_type' => 'Semester 2 Tuition Fee',
+            'issue_date' => '2025-07-15',
+            'due_date' => '2025-08-15',
+            'subtotal' => 30000,
+            'discount_amount' => 0,
+            'fine_amount' => 0,
+            'total_amount' => 30000,
+            'status' => 'unpaid',
+            'created_by' => $admin->id,
+        ]);
+
+        // 1. Users & Academics Classes Semester Folders + Filtering
+        $usersRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get("http://demo.test/admin/users?academic_term_id={$term2->id}");
+        $usersRes->assertOk();
+        $usersRes->assertSee('Semester 2');
+        $usersRes->assertSee('BSN-2025-S2-A');
+
+        $classesRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get("http://demo.test/admin/academics/classes?academic_term_id={$term2->id}");
+        $classesRes->assertOk();
+        $classesRes->assertSee('BSN-2025-S2-A');
+        $classesRes->assertDontSee('BSN-2025-S1-A');
+
+        // 2. Examinations Semester Filtering + Student Multi-Semester Cumulative Results
+        $examsRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get("http://demo.test/admin/examinations?academic_term_id={$term2->id}");
+        $examsRes->assertOk();
+        $examsRes->assertSee('Pharmacology II');
+        $examsRes->assertDontSee('Anatomy I');
+
+        $studentResultsRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($studentUser, 'tenant')
+            ->get('http://demo.test/my/results');
+        $studentResultsRes->assertOk();
+        $studentResultsRes->assertSee('170.00 / 200.00');
+        $studentResultsRes->assertSee('85.00%');
+        $studentResultsRes->assertSee('3.85');
+        $studentResultsRes->assertSee('2 / 2');
+        $studentResultsRes->assertSee('Anatomy I');
+        $studentResultsRes->assertSee('Pharmacology II');
+
+        // 3. Finance Semester Summary + Student Finance Semester Folders & Cumulative Total
+        $financeRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/finance');
+        $financeRes->assertOk();
+        $financeRes->assertSee('Semester-Wise Fee Summary');
+        $financeRes->assertSee('55,000.00');
+
+        $studentFinanceRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($studentUser, 'tenant')
+            ->get('http://demo.test/my/fees');
+        $studentFinanceRes->assertOk();
+        $studentFinanceRes->assertSee('PKR 55,000.00');
+        $studentFinanceRes->assertSee('INV-S1-001');
+        $studentFinanceRes->assertSee('INV-S2-001');
+
+        // 4. Timetable & Clinical Semester Filtering
+        $timetableRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get("http://demo.test/admin/timetable?academic_term_id={$term2->id}");
+        $timetableRes->assertOk();
+        $timetableRes->assertSee('Pharmacology II');
+        $timetableRes->assertSee('1 class slot(s)');
+        $timetableRes->assertDontSee('📁 BSN · Semester 1');
+
+        $clinicalRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get("http://demo.test/admin/clinical?academic_term_id={$term2->id}");
+        $clinicalRes->assertOk();
+        $clinicalRes->assertSee('ROT-S2-01');
+        $clinicalRes->assertSee('Surgical ICU');
     }
 
     private function createAcademicClasses(int $creatorId): array

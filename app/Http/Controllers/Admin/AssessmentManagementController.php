@@ -38,7 +38,46 @@ class AssessmentManagementController extends Controller
             $offeringsQuery->whereHas('teachers', fn ($q) => $q->where('users.id', $user->id));
         }
 
+        if (! empty($filters['academic_term_id'])) {
+            $offeringsQuery->where('academic_term_id', (int) $filters['academic_term_id']);
+        }
+
+        if (! empty($filters['search'])) {
+            $termSearch = '%' . trim((string) $filters['search']) . '%';
+            $offeringsQuery->whereHas('subject', function ($q) use ($termSearch) {
+                $q->where('name', 'like', $termSearch)->orWhere('code', 'like', $termSearch);
+            });
+        }
+
         $offerings = $offeringsQuery->latest()->get();
+
+        $academicTerms = \App\Models\AcademicTerm::with(['program', 'session'])
+            ->orderBy('program_id')
+            ->orderBy('semester_number')
+            ->get();
+
+        $offeringsBySemester = $offerings
+            ->sortBy(fn ($o) => sprintf(
+                '%05d-%05d-%s',
+                (int) ($o->term?->program_id ?? 0),
+                (int) ($o->term?->semester_number ?? 9999),
+                $o->subject?->code ?? ''
+            ))
+            ->groupBy(fn ($o) => (string) ($o->academic_term_id ?? '0'))
+            ->map(function ($group) {
+                $first = $group->first();
+                $term = $first?->term;
+                $label = $term
+                    ? (($term->program?->code ?? $term->program?->name ?? 'Program') . ' · Semester ' . $term->semester_number . ($term->session ? ' (' . $term->session->name . ')' : ''))
+                    : 'Unassigned Semester';
+
+                return [
+                    'term' => $term,
+                    'label' => $label,
+                    'offerings' => $group->values(),
+                ];
+            })
+            ->values();
 
         $canCreateAssessments = $canManageExams
             || $user->hasRole('teacher')
@@ -49,6 +88,9 @@ class AssessmentManagementController extends Controller
             'canCreateAssessments' => $canCreateAssessments,
             'canViewAnalytics' => $canViewAnalytics,
             'offerings' => $offerings,
+            'offeringsBySemester' => $offeringsBySemester,
+            'academicTerms' => $academicTerms,
+            'filters' => $filters,
             'grades' => GradingRule::orderBy('sort_order')
                 ->orderByDesc('min_percentage')->get(),
             ...$this->buildAnalyticsData($request),

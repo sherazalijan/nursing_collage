@@ -73,9 +73,17 @@
     <p class="muted">Create multiple sections (Section A, Section B, Morning, Evening) for each semester. Click <strong>All-in-One Roster</strong> on any class below to see Attendance, Fees, Parent Links, and Results together.</p>
     <form method="GET" class="toolbar">
         <input name="search" value="{{ request('search') }}" placeholder="Search class, code or program">
-        <button class="btn sm" type="submit">Search</button>
+        <select name="academic_term_id" onchange="this.form.submit()">
+            <option value="">All Semesters</option>
+            @foreach($terms as $term)
+                <option value="{{ $term->id }}" @selected((int) ($selectedTermId ?? 0) === (int) $term->id)>
+                    {{ $term->program_name }} · Semester {{ $term->semester_number }}
+                </option>
+            @endforeach
+        </select>
+        <button class="btn sm" type="submit">Filter</button>
     </form>
-    <div class="muted">Active Classes &amp; Sections: <strong>{{ $classes->total() }}</strong></div>
+    <div class="muted">Active Classes &amp; Sections: <strong>{{ $classes->total() }}</strong> across <strong>{{ $classesBySemester->count() }}</strong> semester folder(s)</div>
     <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
         <a class="btn green sm" href="#class-list">Manage Rosters ↓</a>
         <a class="btn sm" href="{{ route('tenant.admin.users.index', ['role' => 'student']) }}">👥 All-in-One Student Directory →</a>
@@ -84,29 +92,41 @@
 </div>
 
 <section class="card" id="class-list" style="margin-bottom:20px">
-    <h2>All Academic Classes &amp; Sections</h2>
-    <div class="table-wrap"><table>
-        <thead><tr><th>Class</th><th>Program</th><th>Semester</th><th>Section</th><th>Cohort</th><th>Students</th><th>Status</th><th>Action</th></tr></thead>
-        <tbody>
-        @forelse($classes as $class)
-            <tr>
-                <td><strong>{{ $class->name }}</strong><div class="muted"><code>{{ $class->class_code }}</code></div></td>
-                <td>{{ $class->program_name }}</td>
-                <td>Semester {{ $class->semester_number }}</td>
-                <td><span class="pill">Section {{ $class->section }}</span></td>
-                <td>{{ $class->cohort_name ?? '—' }}</td>
-                <td><strong>{{ $class->student_count }}</strong>{{ $class->capacity ? ' / '.$class->capacity : '' }}</td>
-                <td>{{ ucfirst($class->status) }}</td>
-                <td style="white-space:nowrap;">
-                    <a class="btn sm" href="{{ route('tenant.admin.academics.classes', ['class_id'=>$class->id]) }}">Manage</a>
-                    <a class="btn gray sm" href="{{ route('tenant.admin.users.index', ['role' => 'student', 'academic_class_id' => $class->id]) }}">All-in-One →</a>
-                </td>
-            </tr>
-        @empty
-            <tr><td colspan="8">No classes created yet.</td></tr>
-        @endforelse
-        </tbody>
-    </table></div>
+    <h2>All Academic Classes &amp; Sections (Semester Folders)</h2>
+    <p class="muted" style="margin-top:0;">Open any semester folder to inspect its classes &amp; sections, student enrollment counts, or jump straight into roster management.</p>
+
+    @forelse($classesBySemester as $semesterGroup)
+        <details open style="margin-bottom:16px; border:1px solid #e2e8f0; border-radius:10px; overflow:hidden; background:#fff;">
+            <summary style="cursor:pointer; padding:12px 16px; background:#f8fafc; font-weight:700; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span>📁 {{ $semesterGroup['label'] }}</span>
+                <span class="pill" style="background:#e0f2fe; color:#0369a1;">
+                    {{ $semesterGroup['classes']->count() }} class(es) &bull; {{ $semesterGroup['total_students'] }} student(s)
+                </span>
+            </summary>
+            <div class="table-wrap" style="padding:10px 14px;"><table>
+                <thead><tr><th>Class</th><th>Program</th><th>Semester</th><th>Section</th><th>Cohort</th><th>Students</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                @foreach($semesterGroup['classes'] as $class)
+                    <tr>
+                        <td><strong>{{ $class->name }}</strong><div class="muted"><code>{{ $class->class_code }}</code></div></td>
+                        <td>{{ $class->program_name }}</td>
+                        <td>Semester {{ $class->semester_number }}</td>
+                        <td><span class="pill">Section {{ $class->section }}</span></td>
+                        <td>{{ $class->cohort_name ?? '—' }}</td>
+                        <td><strong>{{ $class->student_count }}</strong>{{ $class->capacity ? ' / '.$class->capacity : '' }}</td>
+                        <td>{{ ucfirst($class->status) }}</td>
+                        <td style="white-space:nowrap;">
+                            <a class="btn sm" href="{{ route('tenant.admin.academics.classes', ['class_id'=>$class->id, 'academic_term_id' => $selectedTermId]) }}">Manage</a>
+                            <a class="btn gray sm" href="{{ route('tenant.admin.users.index', ['role' => 'student', 'academic_class_id' => $class->id]) }}">All-in-One →</a>
+                        </td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table></div>
+        </details>
+    @empty
+        <div class="notice">No classes created yet.</div>
+    @endforelse
     <div style="margin-top:15px">{{ $classes->links() }}</div>
 </section>
 

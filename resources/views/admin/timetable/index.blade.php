@@ -210,34 +210,51 @@
     </section>
 
     <section class="card">
-        <div class="section-head">
-            <h2>3. Weekly timetable</h2>
-            <div class="filters">
-                <a class="btn sm {{ !$statusFilter ? '' : 'gray' }}" href="{{ route('tenant.timetable.index') }}">All Active</a>
-                <a class="btn sm {{ $statusFilter === 'draft' ? '' : 'gray' }}" href="{{ route('tenant.timetable.index', ['status' => 'draft']) }}">Drafts ({{ $draftCount }})</a>
-                <a class="btn sm {{ $statusFilter === 'published' ? '' : 'gray' }}" href="{{ route('tenant.timetable.index', ['status' => 'published']) }}">Published ({{ $publishedCount }})</a>
-                <a class="btn sm {{ $statusFilter === 'cancelled' ? '' : 'gray' }}" href="{{ route('tenant.timetable.index', ['status' => 'cancelled']) }}">Cancelled</a>
+        <div class="section-head" style="flex-wrap:wrap;gap:10px;">
+            <h2>3. Weekly timetable (Semester Folders)</h2>
+            <div class="filters" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <form method="GET" action="{{ route('tenant.timetable.index') }}" style="display:inline-flex;gap:6px;align-items:center;">
+                    @if($statusFilter)<input type="hidden" name="status" value="{{ $statusFilter }}">@endif
+                    <select name="academic_term_id" onchange="this.form.submit()" style="min-width:190px;">
+                        <option value="">All Semesters</option>
+                        @foreach($academicTerms ?? [] as $term)
+                            <option value="{{ $term->id }}" @selected((int) ($selectedTermId ?? 0) === (int) $term->id)>
+                                {{ $term->program?->code ?? $term->program?->name ?? 'Program' }} · Semester {{ $term->semester_number }}
+                            </option>
+                        @endforeach
+                    </select>
+                </form>
+                <a class="btn sm {{ !$statusFilter ? '' : 'gray' }}" href="{{ route('tenant.timetable.index', array_filter(['academic_term_id' => $selectedTermId])) }}">All Active</a>
+                <a class="btn sm {{ $statusFilter === 'draft' ? '' : 'gray' }}" href="{{ route('tenant.timetable.index', array_filter(['status' => 'draft', 'academic_term_id' => $selectedTermId])) }}">Drafts ({{ $draftCount }})</a>
+                <a class="btn sm {{ $statusFilter === 'published' ? '' : 'gray' }}" href="{{ route('tenant.timetable.index', array_filter(['status' => 'published', 'academic_term_id' => $selectedTermId])) }}">Published ({{ $publishedCount }})</a>
+                <a class="btn sm {{ $statusFilter === 'cancelled' ? '' : 'gray' }}" href="{{ route('tenant.timetable.index', array_filter(['status' => 'cancelled', 'academic_term_id' => $selectedTermId])) }}">Cancelled</a>
             </div>
         </div>
-        <div class="table-wrap">
-            <table>
-                <thead>
-                    <tr>
-                        <th>Day</th>
-                        <th>Time</th>
-                        <th>Subject</th>
-                        <th>Batch</th>
-                        <th>Teacher</th>
-                        <th>Room</th>
-                        <th>Effective period</th>
-                        <th>Status</th>
-                        <th>Revision / Created</th>
-                        <th>Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @php($days = [1=>'Monday',2=>'Tuesday',3=>'Wednesday',4=>'Thursday',5=>'Friday',6=>'Saturday',7=>'Sunday'])
-                    @forelse($entries as $entry)
+        @php($days = [1=>'Monday',2=>'Tuesday',3=>'Wednesday',4=>'Thursday',5=>'Friday',6=>'Saturday',7=>'Sunday'])
+        @forelse($entriesBySemester as $semesterGroup)
+            <details open style="margin-top:14px;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#fff;">
+                <summary style="cursor:pointer;padding:12px 16px;background:#f8fafc;font-weight:700;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                    <span>📁 {{ $semesterGroup['label'] }}</span>
+                    <span class="pill">{{ $semesterGroup['entries']->count() }} class slot(s)</span>
+                </summary>
+                <div class="table-wrap" style="padding:10px 14px;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Day</th>
+                                <th>Time</th>
+                                <th>Subject</th>
+                                <th>Batch</th>
+                                <th>Teacher</th>
+                                <th>Room</th>
+                                <th>Effective period</th>
+                                <th>Status</th>
+                                <th>Revision / Created</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($semesterGroup['entries'] as $entry)
                         <tr>
                             <td><strong>{{ $days[$entry->day_of_week] ?? $entry->day_of_week }}</strong></td>
                             <td>{{ substr($entry->starts_at, 0, 5) }}–{{ substr($entry->ends_at, 0, 5) }}</td>
@@ -305,12 +322,14 @@
                                 @endif
                             </td>
                         </tr>
-                    @empty
-                        <tr><td colspan="10" class="muted">No timetable entries created yet.</td></tr>
-                    @endforelse
+                    @endforeach
                 </tbody>
             </table>
         </div>
+    </details>
+    @empty
+        <div class="notice">No timetable entries created yet.</div>
+    @endforelse
     </section>
 
     <section class="card">

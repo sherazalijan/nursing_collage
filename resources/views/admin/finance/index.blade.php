@@ -185,6 +185,40 @@
     </div>
 </div>
 
+<!-- Semester-Wise Fee Summary Folders -->
+<section class="card" style="margin-bottom:20px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <div>
+            <h2 style="font-size:16px; font-weight:800; color:var(--ink); margin:0;">📁 Semester-Wise Fee Summary &amp; Cumulative Balance</h2>
+            <div style="font-size:12px; color:var(--muted);">Open any semester folder to filter its challans or inspect cumulative totals across all semesters.</div>
+        </div>
+        <span class="pill" style="background:#e0f2fe; color:#0369a1; font-weight:700;">
+            Cumulative: PKR {{ number_format($financeAnalytics['billed'], 2) }} Billed &bull; PKR {{ number_format($financeAnalytics['collected'], 2) }} Paid &bull; PKR {{ number_format($financeAnalytics['outstanding'], 2) }} Remaining
+        </span>
+    </div>
+    @forelse($semesterFeeSummary as $sem)
+        <details open style="margin-bottom:10px; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#fff;">
+            <summary style="cursor:pointer; padding:10px 14px; background:#f8fafc; font-weight:700; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span>📁 {{ $sem['label'] }}</span>
+                <span style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:12px;">
+                    <span>{{ $sem['student_count'] }} student(s) &bull; {{ $sem['invoice_count'] }} invoice(s)</span>
+                    <span class="pill" style="background:#e0f2fe; color:#0369a1;">Billed: PKR {{ number_format($sem['billed'], 2) }}</span>
+                    <span class="pill" style="background:#dcfce7; color:#15803d;">Paid: PKR {{ number_format($sem['collected'], 2) }}</span>
+                    <span class="pill" style="background:{{ $sem['outstanding'] > 0 ? '#fee2e2' : '#dcfce7' }}; color:{{ $sem['outstanding'] > 0 ? '#b91c1c' : '#15803d' }};">Due: PKR {{ number_format($sem['outstanding'], 2) }}</span>
+                </span>
+            </summary>
+            <div style="padding:10px 14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; font-size:12.5px; color:var(--muted);">
+                <span>Totals for <strong>{{ $sem['label'] }}</strong> included in the cumulative college ledger above.</span>
+                @if($sem['term_id'])
+                    <a href="{{ route('tenant.finance.index', ['academic_term_id' => $sem['term_id']]) }}#invoices" class="btn sm">Filter {{ $sem['label'] }} Invoices →</a>
+                @endif
+            </div>
+        </details>
+    @empty
+        <div class="muted">No semester fee records match the current filter.</div>
+    @endforelse
+</section>
+
 <!-- SIMPLE 1-STEP WORKFLOWS: QUICK SEMESTER / ALL FEE + DEDICATED FINES SECTION -->
 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:18px; margin-bottom:20px;">
     <!-- 1. Simple Quick Semester / All-At-Once Fee Assignment -->
@@ -517,11 +551,33 @@ function toggleNoticeCohort() {
             <input name="search" value="{{ $financeFilters['search'] ?? '' }}" placeholder="Search name, roll no, or NEX-...">
         </div>
         <div class="form-group">
-            <label>Cohort / Class</label>
+            <label>Cohort / Batch</label>
             <select name="cohort_id">
                 <option value="">All cohorts</option>
                 @foreach($cohorts as $cohort)
                     <option value="{{ $cohort->id }}" @selected(($financeFilters['cohort_id'] ?? '') == $cohort->id)>{{ $cohort->name }}</option>
+                @endforeach
+            </select>
+        </div>
+        <div class="form-group">
+            <label>Semester</label>
+            <select name="academic_term_id">
+                <option value="">All semesters</option>
+                @foreach($academicTerms as $term)
+                    <option value="{{ $term->id }}" @selected(($financeFilters['academic_term_id'] ?? '') == $term->id)>
+                        {{ $term->program?->code ?? $term->program?->name ?? 'Program' }} · Semester {{ $term->semester_number }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+        <div class="form-group">
+            <label>Class &amp; Section</label>
+            <select name="academic_class_id">
+                <option value="">All classes</option>
+                @foreach($academicClasses as $class)
+                    <option value="{{ $class->id }}" @selected(($financeFilters['academic_class_id'] ?? '') == $class->id)>
+                        {{ $class->class_code }} — {{ $class->name }}
+                    </option>
                 @endforeach
             </select>
         </div>

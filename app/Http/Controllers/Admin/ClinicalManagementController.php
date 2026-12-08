@@ -24,20 +24,61 @@ use Illuminate\Validation\ValidationException;
 
 class ClinicalManagementController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         $user = Auth::guard('tenant')->user();
+        $selectedTermId = $request->integer('academic_term_id') ?: null;
+        $academicTerms = \App\Models\AcademicTerm::with(['program', 'session'])
+            ->orderBy('program_id')
+            ->orderBy('semester_number')
+            ->get();
+
+        $groupRotationsBySemester = function ($rotations) {
+            return $rotations
+                ->sortBy(fn ($r) => sprintf(
+                    '%05d-%05d-%s',
+                    (int) ($r->offering?->term?->program_id ?? 0),
+                    (int) ($r->offering?->term?->semester_number ?? 9999),
+                    (string) ($r->code ?? '')
+                ))
+                ->groupBy(fn ($r) => (string) ($r->offering?->academic_term_id ?? '0'))
+                ->map(function ($group) {
+                    $first = $group->first();
+                    $term = $first?->offering?->term;
+                    $label = $term
+                        ? (($term->program?->code ?? $term->program?->name ?? 'Program').' · Semester '.$term->semester_number.($term->session ? ' ('.$term->session->name.')' : ''))
+                        : 'General / Unassigned Semester';
+
+                    return [
+                        'term' => $term,
+                        'label' => $label,
+                        'rotations' => $group->values(),
+                    ];
+                })
+                ->values();
+        };
 
         // College administrators and clinical/hospital coordinators manage college-wide placements.
         if ($user->hasRole('college_admin') || $user->hasRole('hospital_coordinator')) {
+            $rotationsQuery = ClinicalRotation::with([
+                'site', 'ward', 'cohort', 'offering.subject', 'offering.term.program', 'offering.term.session',
+                'students.user', 'sessions',
+            ])->latest();
+
+            if ($selectedTermId) {
+                $rotationsQuery->whereHas('offering', fn ($q) => $q->where('academic_term_id', $selectedTermId));
+            }
+
+            $rotations = $rotationsQuery->get();
+
             return view('admin.clinical.index', [
                 'sites' => HospitalSite::with('wards')->orderBy('name')->get(),
                 'wards' => HospitalWard::with('site')->orderBy('name')->get(),
                 'preceptors' => HospitalPreceptor::with('site', 'ward')->get(),
-                'rotations' => ClinicalRotation::with([
-                    'site', 'ward', 'cohort', 'offering.subject',
-                    'students.user', 'sessions',
-                ])->latest()->get(),
+                'rotations' => $rotations,
+                'rotationsBySemester' => $groupRotationsBySemester($rotations),
+                'academicTerms' => $academicTerms,
+                'selectedTermId' => $selectedTermId,
                 'offerings' => CourseOffering::with('subject', 'term.program')->get(),
                 'cohorts' => Cohort::with('program')->get(),
                 'students' => Student::with('user', 'cohort')->get(),
@@ -67,17 +108,24 @@ class ClinicalManagementController extends Controller
             ->distinct()
             ->pluck('clinical_rotation_id');
 
-        $rotations = ClinicalRotation::with([
+        $rotationsQuery = ClinicalRotation::with([
             'site',
             'ward',
             'cohort',
             'offering.subject',
+            'offering.term.program',
+            'offering.term.session',
             'students.user',
             'sessions' => fn ($query) => $query->where('instructor_user_id', $user->id),
         ])
             ->whereIn('id', $rotationIds)
-            ->latest()
-            ->get();
+            ->latest();
+
+        if ($selectedTermId) {
+            $rotationsQuery->whereHas('offering', fn ($q) => $q->where('academic_term_id', $selectedTermId));
+        }
+
+        $rotations = $rotationsQuery->get();
 
         $siteIds = $rotations->pluck('hospital_site_id')->unique()->values();
         $wardIds = $rotations->pluck('hospital_ward_id')->unique()->values();
@@ -106,6 +154,9 @@ class ClinicalManagementController extends Controller
                 })->get(),
 
             'rotations' => $rotations,
+            'rotationsBySemester' => $groupRotationsBySemester($rotations),
+            'academicTerms' => $academicTerms,
+            'selectedTermId' => $selectedTermId,
 
             'offerings' => CourseOffering::with('subject', 'term.program')
                 ->whereIn('id', $rotations->pluck('course_offering_id'))

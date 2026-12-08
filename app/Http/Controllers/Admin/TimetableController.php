@@ -19,9 +19,12 @@ class TimetableController extends Controller
     public function index(Request $request)
     {
         $statusFilter = $request->query('status');
+        $selectedTermId = $request->integer('academic_term_id') ?: null;
+
         $entriesQuery = TimetableEntry::with([
             'offering.subject',
             'offering.term.program',
+            'offering.term.session',
             'cohort',
             'teacher',
             'room',
@@ -38,9 +41,46 @@ class TimetableController extends Controller
             $entriesQuery->whereIn('status', ['draft', 'published', 'active']);
         }
 
+        if ($selectedTermId) {
+            $entriesQuery->whereHas('offering', fn ($q) => $q->where('academic_term_id', $selectedTermId));
+        }
+
+        $entries = $entriesQuery->get();
+
+        $academicTerms = \App\Models\AcademicTerm::with(['program', 'session'])
+            ->orderBy('program_id')
+            ->orderBy('semester_number')
+            ->get();
+
+        $entriesBySemester = $entries
+            ->sortBy(fn ($e) => sprintf(
+                '%05d-%05d-%02d-%s',
+                (int) ($e->offering?->term?->program_id ?? 0),
+                (int) ($e->offering?->term?->semester_number ?? 9999),
+                (int) ($e->day_of_week ?? 99),
+                (string) ($e->starts_at ?? '')
+            ))
+            ->groupBy(fn ($e) => (string) ($e->offering?->academic_term_id ?? '0'))
+            ->map(function ($group) {
+                $first = $group->first();
+                $term = $first?->offering?->term;
+                $label = $term
+                    ? (($term->program?->code ?? $term->program?->name ?? 'Program').' · Semester '.$term->semester_number.($term->session ? ' ('.$term->session->name.')' : ''))
+                    : 'General / Unassigned Semester';
+
+                return [
+                    'term' => $term,
+                    'label' => $label,
+                    'entries' => $group->values(),
+                ];
+            })
+            ->values();
+
         return view('admin.timetable.index', [
             'college' => $request->attributes->get('tenant'),
             'statusFilter' => $statusFilter,
+            'selectedTermId' => $selectedTermId,
+            'academicTerms' => $academicTerms,
             'draftCount' => TimetableEntry::where('status', 'draft')->count(),
             'publishedCount' => TimetableEntry::where('status', 'published')->count(),
             'rooms' => Room::orderBy('name')->get(),
@@ -52,7 +92,8 @@ class TimetableController extends Controller
                 ->whereHas('roles', fn ($q) => $q->whereIn('slug', [
                     'teacher', 'clinical_instructor',
                 ]))->orderBy('name')->get(),
-            'entries' => $entriesQuery->get(),
+            'entries' => $entries,
+            'entriesBySemester' => $entriesBySemester,
             'substitutions' => TimetableSubstitution::with([
                 'entry.offering.subject',
                 'entry.cohort',

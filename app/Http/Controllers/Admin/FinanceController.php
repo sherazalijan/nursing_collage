@@ -34,10 +34,16 @@ class FinanceController extends Controller
 {
     public function index(Request $request)
     {
-        $filters = $request->only(['search', 'cohort_id', 'academic_session_id', 'from', 'to', 'status']);
+        $filters = $request->only([
+            'search', 'cohort_id', 'academic_session_id',
+            'academic_term_id', 'academic_class_id', 'from', 'to', 'status',
+        ]);
 
         $query = FeeInvoice::with([
-            'student.user', 'student.cohort', 'student.identifiers', 'assignment',
+            'student.user', 'student.cohort', 'student.identifiers',
+            'student.enrollments.term.program', 'student.enrollments.term.session',
+            'student.classMemberships.academicClass.term.program',
+            'assignment', 'installment',
             'payments' => fn ($q) => $q->where('status', 'posted'),
             'payments.refunds',
             'adjustments',
@@ -63,6 +69,23 @@ class FinanceController extends Controller
         if ($request->filled('academic_session_id')) {
             $query->whereHas('assignment', fn ($q) => $q->where('academic_session_id', $request->integer('academic_session_id'))
             );
+        }
+
+        if ($request->filled('academic_term_id')) {
+            $termId = $request->integer('academic_term_id');
+            $query->whereHas('student', function ($sq) use ($termId) {
+                $sq->whereHas('enrollments', fn ($eq) => $eq->where('academic_term_id', $termId))
+                    ->orWhereHas('classMemberships', fn ($cq) => $cq
+                        ->where('status', 'active')
+                        ->whereHas('academicClass', fn ($ac) => $ac->where('academic_term_id', $termId)));
+            });
+        }
+
+        if ($request->filled('academic_class_id')) {
+            $classId = $request->integer('academic_class_id');
+            $query->whereHas('student.classMemberships', fn ($cq) => $cq
+                ->where('academic_class_id', $classId)
+                ->where('status', 'active'));
         }
 
         if ($request->filled('from')) {
@@ -167,14 +190,64 @@ class FinanceController extends Controller
             ->latest('proof_uploaded_at')
             ->get();
 
+        $academicTerms = AcademicTerm::with(['program', 'session'])
+            ->orderBy('program_id')
+            ->orderBy('semester_number')
+            ->get();
+
+        $semesterFeeSummary = $rows->groupBy(function ($row) use ($academicTerms) {
+            $invoice = $row['invoice'];
+            $student = $invoice->student;
+            $haystack = trim(($invoice->challan_type ?? '').' '.($invoice->installment?->label ?? '').' '.($invoice->notes ?? ''));
+
+            if (preg_match('/\bsemester\s+(\d+)\b/i', $haystack, $m)) {
+                $semNum = (int) $m[1];
+                $matched = $academicTerms
+                    ->where('program_id', $student?->program_id)
+                    ->firstWhere('semester_number', $semNum)
+                    ?? $academicTerms->firstWhere('semester_number', $semNum);
+
+                return $matched ? ('term-'.$matched->id) : ('sem-'.$semNum);
+            }
+
+            $term = $student?->enrollments?->sortByDesc('id')->first()?->term
+                ?? $student?->classMemberships?->where('status', 'active')->first()?->academicClass?->term;
+
+            return $term ? ('term-'.$term->id) : 'unassigned';
+        })->map(function ($group, $key) use ($academicTerms) {
+            $term = null;
+            if (str_starts_with((string) $key, 'term-')) {
+                $term = $academicTerms->firstWhere('id', (int) substr((string) $key, 5));
+            }
+            $label = $term
+                ? (($term->program?->code ?? $term->program?->name ?? 'Program').' · Semester '.$term->semester_number.($term->session ? ' ('.$term->session->name.')' : ''))
+                : (str_starts_with((string) $key, 'sem-') ? 'Semester '.substr((string) $key, 4) : 'General / Unassigned Semester');
+
+            $billed = round($group->sum('total'), 2);
+            $paid = round($group->sum('paid'), 2);
+            $outstanding = max(0, round($billed - $paid, 2));
+
+            return [
+                'term_id' => $term?->id,
+                'sort_order' => (int) ($term?->semester_number ?? 9999),
+                'label' => $label,
+                'invoice_count' => $group->count(),
+                'student_count' => $group->pluck('invoice.student_id')->unique()->count(),
+                'billed' => $billed,
+                'collected' => $paid,
+                'outstanding' => $outstanding,
+            ];
+        })->sortBy('sort_order')->values();
+
         return view('admin.finance.index', [
             'heads' => FeeHead::orderBy('name')->get(),
             'structures' => FeeStructure::with(['items.feeHead', 'installments'])->latest()->get(),
             'students' => Student::with(['user', 'cohort', 'program', 'identifiers'])->orderBy('id')->get(),
             'sessions' => AcademicSession::orderByDesc('starts_on')->get(),
             'cohorts' => Cohort::orderBy('name')->get(),
-            'academicTerms' => AcademicTerm::with(['program', 'session'])->orderBy('program_id')->orderBy('semester_number')->get(),
+            'academicTerms' => $academicTerms,
             'academicClasses' => AcademicClass::with(['program', 'term'])->where('status', 'active')->orderBy('class_code')->get(),
+            'semesterFeeSummary' => $semesterFeeSummary,
             'recentFines' => $recentFines,
             'feeNotifications' => $feeNotifications,
             'pendingProofChallans' => $pendingProofChallans,

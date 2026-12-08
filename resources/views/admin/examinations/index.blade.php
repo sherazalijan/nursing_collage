@@ -140,72 +140,103 @@
     @endif
 
     <section class="card">
-        <h2>{{ $canManageExams ? '3. ' : '' }}My Subjects, Quizzes, Assignments &amp; Marks</h2>
-        <div class="scroll"><table>
-            <thead><tr><th>Subject</th><th>Mode</th><th>Quizzes / Assignments / Exams</th><th>Submitted</th><th>Approved</th><th>Published</th><th>Actions</th></tr></thead>
-            <tbody>
-            @forelse($offerings as $offering)
-                @php
-                    $isLocked = $offering->results->whereIn('status', ['approved', 'published'])->isNotEmpty();
-                @endphp
-                <tr>
-                    <td>
-                        <strong>{{ $offering->subject->name }}</strong><br>
-                        <span class="muted">{{ $offering->term->program->name }} — Semester {{ $offering->term->semester_number }}</span>
-                    </td>
-                    <td>{{ $offering->assessment_mode === 'weighted' ? 'Weighted' : 'Raw marks' }}</td>
-                    <td>
-                        @forelse($offering->assessmentComponents as $component)
-                            <div class="tag">
-                                {{ ucfirst($component->component_type) }}: {{ $component->name }} ({{ $component->max_marks }})
-                                @if(! $isLocked && ($canCreateAssessments ?? $canManageExams))
-                                    <form method="POST" action="{{ route('tenant.exams.components.destroy', $component) }}" style="display:inline;margin:0;" onsubmit="return confirm('Delete {{ $component->name }}?')">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+            <div>
+                <h2 style="margin:0;">{{ $canManageExams ? '3. ' : '' }}Subjects, Quizzes, Assignments &amp; Marks (Semester Folders)</h2>
+                <p class="muted" style="margin:4px 0 0 0;">Open any semester folder to manage assessments, enter marks, submit, approve, and publish results.</p>
+            </div>
+            <form method="GET" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <input name="search" value="{{ $filters['search'] ?? '' }}" placeholder="Search subject or code..." style="min-width:190px;padding:8px 10px;">
+                <select name="academic_term_id" onchange="this.form.submit()" style="padding:8px 10px;">
+                    <option value="">All Semesters</option>
+                    @foreach($academicTerms ?? [] as $term)
+                        <option value="{{ $term->id }}" @selected((int) ($filters['academic_term_id'] ?? 0) === (int) $term->id)>
+                            {{ $term->program?->code ?? $term->program?->name ?? 'Program' }} · Semester {{ $term->semester_number }}
+                        </option>
+                    @endforeach
+                </select>
+                <button type="submit" class="btn sm">Filter</button>
+                @if(!empty($filters['academic_term_id']) || !empty($filters['search']))
+                    <a class="btn gray sm" href="{{ route('tenant.exams.index') }}">Reset</a>
+                @endif
+            </form>
+        </div>
+
+        @forelse($offeringsBySemester as $semesterGroup)
+            <details open style="margin-bottom:16px;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;background:#fff;">
+                <summary style="cursor:pointer;padding:12px 16px;background:#f8fafc;font-weight:700;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                    <span>📁 {{ $semesterGroup['label'] }}</span>
+                    <span class="pill" style="background:#e0f2fe;color:#0369a1;">
+                        {{ $semesterGroup['offerings']->count() }} subject(s)
+                    </span>
+                </summary>
+                <div class="scroll" style="padding:10px 14px;"><table>
+                    <thead><tr><th>Subject</th><th>Mode</th><th>Quizzes / Assignments / Exams</th><th>Submitted</th><th>Approved</th><th>Published</th><th>Actions</th></tr></thead>
+                    <tbody>
+                    @foreach($semesterGroup['offerings'] as $offering)
+                        @php
+                            $isLocked = $offering->results->whereIn('status', ['approved', 'published'])->isNotEmpty();
+                        @endphp
+                        <tr>
+                            <td>
+                                <strong>{{ $offering->subject->name }}</strong><br>
+                                <span class="muted">{{ $offering->term->program->name }} — Semester {{ $offering->term->semester_number }}</span>
+                            </td>
+                            <td>{{ $offering->assessment_mode === 'weighted' ? 'Weighted' : 'Raw marks' }}</td>
+                            <td>
+                                @forelse($offering->assessmentComponents as $component)
+                                    <div class="tag">
+                                        {{ ucfirst($component->component_type) }}: {{ $component->name }} ({{ $component->max_marks }})
+                                        @if(! $isLocked && ($canCreateAssessments ?? $canManageExams))
+                                            <form method="POST" action="{{ route('tenant.exams.components.destroy', $component) }}" style="display:inline;margin:0;" onsubmit="return confirm('Delete {{ $component->name }}?')">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" title="Delete" style="background:none;border:none;color:#b91c1c;font-weight:800;cursor:pointer;padding:0 2px;line-height:1;">×</button>
+                                            </form>
+                                        @endif
+                                    </div>
+                                @empty
+                                    <span class="muted">No quiz or assignment yet</span>
+                                @endforelse
+                            </td>
+                            <td><strong>{{ $offering->results->where('status','submitted')->count() }}</strong></td>
+                            <td><strong>{{ $offering->results->where('status','approved')->count() }}</strong></td>
+                            <td><strong style="color:var(--green)">{{ $offering->results->where('status','published')->count() }}</strong></td>
+                            <td>
+                                @foreach($offering->assessmentComponents as $component)
+                                    <div style="margin-bottom:4px;">
+                                        <a class="btn sm" href="{{ route('tenant.exams.marks', $component) }}">✏️ Enter {{ $component->name }} Marks</a>
+                                    </div>
+                                @endforeach
+
+                                @if((auth('tenant')->user()->hasRole('college_admin') || auth('tenant')->user()->hasRole('teacher') || auth('tenant')->user()->hasRole('clinical_instructor')) && $offering->assessmentComponents->isNotEmpty())
+                                    <form class="inline" method="POST" action="{{ route('tenant.exams.results.submit', $offering) }}">
                                         @csrf
-                                        @method('DELETE')
-                                        <button type="submit" title="Delete" style="background:none;border:none;color:#b91c1c;font-weight:800;cursor:pointer;padding:0 2px;line-height:1;">×</button>
+                                        <button type="submit" class="btn gray sm">Calculate & submit</button>
                                     </form>
                                 @endif
-                            </div>
-                        @empty
-                            <span class="muted">No quiz or assignment yet</span>
-                        @endforelse
-                    </td>
-                    <td><strong>{{ $offering->results->where('status','submitted')->count() }}</strong></td>
-                    <td><strong>{{ $offering->results->where('status','approved')->count() }}</strong></td>
-                    <td><strong style="color:var(--green)">{{ $offering->results->where('status','published')->count() }}</strong></td>
-                    <td>
-                        @foreach($offering->assessmentComponents as $component)
-                            <div style="margin-bottom:4px;">
-                                <a class="btn sm" href="{{ route('tenant.exams.marks', $component) }}">✏️ Enter {{ $component->name }} Marks</a>
-                            </div>
-                        @endforeach
 
-                        @if((auth('tenant')->user()->hasRole('college_admin') || auth('tenant')->user()->hasRole('teacher') || auth('tenant')->user()->hasRole('clinical_instructor')) && $offering->assessmentComponents->isNotEmpty())
-                            <form class="inline" method="POST" action="{{ route('tenant.exams.results.submit', $offering) }}">
-                                @csrf
-                                <button type="submit" class="btn gray sm">Calculate & submit</button>
-                            </form>
-                        @endif
-
-                        @if(auth('tenant')->user()->hasRole('examination_controller'))
-                            @if($offering->results->where('status','submitted')->count())
-                                <form class="inline" method="POST" action="{{ route('tenant.exams.approve', $offering) }}">
-                                    @csrf<button type="submit" class="btn sm" style="background:#0284c7;">✓ Approve results</button>
-                                </form>
-                            @endif
-                            @if($offering->results->where('status','approved')->count())
-                                <form class="inline" method="POST" action="{{ route('tenant.exams.publish', $offering) }}">
-                                    @csrf<button type="submit" class="btn green sm">🚀 Publish results</button>
-                                </form>
-                            @endif
-                        @endif
-                    </td>
-                </tr>
-            @empty
-                <tr><td colspan="7">{{ $canManageExams ? 'No course offerings exist yet. Create subjects in Academics first.' : 'No assigned subjects found yet.' }}</td></tr>
-            @endforelse
-            </tbody>
-        </table></div>
+                                @if(auth('tenant')->user()->hasRole('examination_controller'))
+                                    @if($offering->results->where('status','submitted')->count())
+                                        <form class="inline" method="POST" action="{{ route('tenant.exams.approve', $offering) }}">
+                                            @csrf<button type="submit" class="btn sm" style="background:#0284c7;">✓ Approve results</button>
+                                        </form>
+                                    @endif
+                                    @if($offering->results->where('status','approved')->count())
+                                        <form class="inline" method="POST" action="{{ route('tenant.exams.publish', $offering) }}">
+                                            @csrf<button type="submit" class="btn green sm">🚀 Publish results</button>
+                                        </form>
+                                    @endif
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table></div>
+            </details>
+        @empty
+            <div class="notice">{{ $canManageExams ? 'No course offerings exist yet. Create subjects in Academics first.' : 'No assigned subjects found yet.' }}</div>
+        @endforelse
     </section>
 
     <script>

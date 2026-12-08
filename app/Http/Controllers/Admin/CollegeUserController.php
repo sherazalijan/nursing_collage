@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AcademicClass;
+use App\Models\AcademicTerm;
 use App\Models\AttendanceRecord;
 use App\Models\Cohort;
 use App\Models\FeeInvoice;
@@ -36,7 +37,8 @@ class CollegeUserController extends Controller
             'student.program',
             'student.cohort',
             'student.parentLinks.parent',
-            'student.classMemberships' => fn ($q) => $q->where('status', 'active')->with('academicClass'),
+            'student.enrollments.term',
+            'student.classMemberships' => fn ($q) => $q->where('status', 'active')->with('academicClass.term'),
             'student.feeInvoices.payments.refunds',
             'student.attendanceRecords',
             'student.courseResults' => fn ($q) => $q->where('status', 'published'),
@@ -81,6 +83,14 @@ class CollegeUserController extends Controller
             });
         }
 
+        if ($termId = $request->integer('academic_term_id')) {
+            $query->whereHas('student', function ($sq) use ($termId) {
+                $sq->whereHas('enrollments', fn ($eq) => $eq->where('academic_term_id', $termId)->whereIn('status', ['enrolled', 'active']))
+                    ->orWhereHas('classMemberships', fn ($cq) => $cq->where('status', 'active')
+                        ->whereHas('academicClass', fn ($ac) => $ac->where('academic_term_id', $termId)));
+            });
+        }
+
         if ($classId = $request->query('academic_class_id')) {
             $query->whereHas('student.classMemberships', function ($q) use ($classId) {
                 $q->where('academic_class_id', (int) $classId)->where('status', 'active');
@@ -101,12 +111,27 @@ class CollegeUserController extends Controller
         $parentCount = TenantUser::whereHas('roles', fn ($q) => $q->where('slug', 'parent'))->count();
         $totalUserCount = TenantUser::count();
 
-        $academicClasses = AcademicClass::with(['program', 'term'])
+        $academicTerms = AcademicTerm::with(['program', 'session'])
+            ->orderBy('program_id')
+            ->orderBy('semester_number')
+            ->get();
+
+        $academicClasses = AcademicClass::with(['program', 'term.session'])
             ->withCount(['memberships as active_students_count' => fn ($q) => $q->where('status', 'active')])
             ->where('status', 'active')
+            ->orderBy('academic_term_id')
             ->orderBy('name')
             ->orderBy('section')
             ->get();
+
+        $classesBySemester = $academicClasses->groupBy(function ($cls) {
+            if (! $cls->term) {
+                return 'Other Classes';
+            }
+            $prog = $cls->program?->code ?? $cls->program?->name ?? 'Program';
+
+            return "{$prog} · Semester {$cls->term->semester_number}";
+        });
 
         $sections = AcademicClass::where('status', 'active')
             ->distinct()
@@ -119,7 +144,9 @@ class CollegeUserController extends Controller
             'roles' => Role::orderBy('name')->get(),
             'programs' => Program::orderBy('name')->get(),
             'cohorts' => Cohort::orderBy('name')->get(),
+            'academicTerms' => $academicTerms,
             'academicClasses' => $academicClasses,
+            'classesBySemester' => $classesBySemester,
             'sections' => $sections,
             'studentCount' => $studentCount,
             'staffCount' => $staffCount,

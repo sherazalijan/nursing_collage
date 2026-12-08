@@ -193,14 +193,15 @@
     <!-- Role Filter Tabs -->
     @php
         $currentRole = request('role');
+        $currentTermId = request('academic_term_id');
         $currentClassId = request('academic_class_id');
         $currentSection = request('section');
     @endphp
     <div class="tab-bar">
-        <a href="{{ route('tenant.admin.users.index') }}" class="tab-item {{ empty($currentRole) && empty($currentClassId) && empty($currentSection) ? 'active' : '' }}">
+        <a href="{{ route('tenant.admin.users.index') }}" class="tab-item {{ empty($currentRole) && empty($currentClassId) && empty($currentSection) && empty($currentTermId) ? 'active' : '' }}">
             All Accounts ({{ number_format($totalUserCount) }})
         </a>
-        <a href="{{ route('tenant.admin.users.index', ['role' => 'student']) }}" class="tab-item {{ $currentRole === 'student' && empty($currentClassId) ? 'active' : '' }}">
+        <a href="{{ route('tenant.admin.users.index', ['role' => 'student']) }}" class="tab-item {{ $currentRole === 'student' && empty($currentClassId) && empty($currentTermId) ? 'active' : '' }}">
             🎓 All Students ({{ number_format($studentCount) }})
         </a>
         <a href="{{ route('tenant.admin.users.index', ['role' => 'teacher']) }}" class="tab-item {{ $currentRole === 'teacher' ? 'active' : '' }}">
@@ -214,26 +215,57 @@
         </a>
     </div>
 
-    @if(($academicClasses ?? collect())->isNotEmpty())
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
-            <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin-right:4px;">🏫 Classes &amp; Sections:</span>
-            @foreach($academicClasses as $cls)
-                <a href="{{ route('tenant.admin.users.index', ['role' => 'student', 'academic_class_id' => $cls->id]) }}"
-                   style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:14px;text-decoration:none;border:1px solid {{ (string)$currentClassId === (string)$cls->id ? '#2563eb' : '#cbd5e1' }};background:{{ (string)$currentClassId === (string)$cls->id ? '#2563eb' : '#fff' }};color:{{ (string)$currentClassId === (string)$cls->id ? '#fff' : '#334155' }};">
-                    {{ $cls->name }} (Sec {{ $cls->section }}) · {{ $cls->active_students_count }}
-                </a>
-            @endforeach
+    @if(($classesBySemester ?? collect())->isNotEmpty())
+        <div class="panel" style="margin-bottom:14px;padding:12px 14px;">
+            <div style="font-size:11px;font-weight:800;color:#475569;text-transform:uppercase;margin-bottom:8px;">
+                📚 Browse Semester-Wise &amp; Class-Wise (Click a Semester to open its Classes)
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                @foreach($classesBySemester as $semLabel => $semClasses)
+                    @php
+                        $semTermId = $semClasses->first()?->academic_term_id;
+                        $semStudentSum = $semClasses->sum('active_students_count');
+                        $isOpen = $loop->first || ((string)$currentTermId === (string)$semTermId) || $semClasses->contains('id', (int)$currentClassId);
+                    @endphp
+                    <details @if($isOpen) open @endif style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;">
+                        <summary style="cursor:pointer;font-size:12.5px;font-weight:800;color:#0f172a;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <span>📂 {{ $semLabel }} <span style="font-weight:600;color:#64748b;">({{ $semClasses->count() }} class(es) · {{ $semStudentSum }} student slot(s))</span></span>
+                            @if($semTermId)
+                                <a href="{{ route('tenant.admin.users.index', ['role' => 'student', 'academic_term_id' => $semTermId]) }}" style="font-size:11px;color:#2563eb;text-decoration:underline;">Show All in {{ $semLabel }} →</a>
+                            @endif
+                        </summary>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                            @foreach($semClasses as $cls)
+                                <a href="{{ route('tenant.admin.users.index', ['role' => 'student', 'academic_class_id' => $cls->id]) }}"
+                                   style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:14px;text-decoration:none;border:1px solid {{ (string)$currentClassId === (string)$cls->id ? '#2563eb' : '#cbd5e1' }};background:{{ (string)$currentClassId === (string)$cls->id ? '#2563eb' : '#fff' }};color:{{ (string)$currentClassId === (string)$cls->id ? '#fff' : '#334155' }};">
+                                    🏫 {{ $cls->name }} (Sec {{ $cls->section }}) · {{ $cls->active_students_count }}
+                                </a>
+                            @endforeach
+                        </div>
+                    </details>
+                @endforeach
+            </div>
         </div>
     @endif
 
     <!-- Search & Filter Form -->
     <div class="panel">
-        <form method="GET" action="{{ route('tenant.admin.users.index') }}" class="filter-grid" style="grid-template-columns:2fr 1fr 1fr 1fr 1fr auto;">
+        <form method="GET" action="{{ route('tenant.admin.users.index') }}" class="filter-grid" style="grid-template-columns:2fr 1fr 1fr 1fr 1fr 1fr auto;">
             @if($currentRole)
                 <input type="hidden" name="role" value="{{ $currentRole }}">
             @endif
             <div>
                 <input type="text" name="search" class="search-input" value="{{ request('search') }}" placeholder="Search name, roll number, admission no, phone, father name...">
+            </div>
+            <div>
+                <select name="academic_term_id" class="filter-select">
+                    <option value="">All Semesters</option>
+                    @foreach($academicTerms ?? [] as $term)
+                        <option value="{{ $term->id }}" @selected((string)$currentTermId === (string)$term->id)>
+                            {{ $term->program?->code ?? 'Prog' }} · Sem {{ $term->semester_number }}
+                        </option>
+                    @endforeach
+                </select>
             </div>
             <div>
                 <select name="academic_class_id" class="filter-select">
