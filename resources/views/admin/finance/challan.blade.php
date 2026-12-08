@@ -314,7 +314,7 @@
         $payableNow = $customInstallment
             ? (float) $customInstallment->amount_to_pay
             : ($invoice->balance > 0 ? (float) $invoice->balance : (float) $invoice->total_amount);
-        $remainingAfterThis = $customInstallment
+        $remainingAfterThis = ($customInstallment && $customInstallment->status === 'paid')
             ? (float) $customInstallment->remaining_after_payment
             : max(0, round((float) $invoice->balance - $payableNow, 2));
         $effectiveDueDate = $customInstallment?->due_date ?? $invoice->due_date;

@@ -42,7 +42,7 @@ class FinanceInstallmentService
             $normalizedAmount = round($amountToPay, 2);
             if ($normalizedAmount <= 0 || $normalizedAmount > $currentBalance) {
                 throw ValidationException::withMessages([
-                    'amount_to_pay' => 'Amount to pay now must be between PKR 1.00 and PKR '.number_format($currentBalance, 2).'.',
+                    'amount_to_pay' => 'Amount to pay now must be between PKR 0.01 and PKR '.number_format($currentBalance, 2).'.',
                 ]);
             }
 
@@ -115,7 +115,7 @@ class FinanceInstallmentService
                 $amount = round($amountPaid > 0 ? $amountPaid : $currentBalance, 2);
                 if ($amount <= 0 || $amount > $currentBalance) {
                     throw ValidationException::withMessages([
-                        'amount_paid' => 'Paid amount must be between PKR 1.00 and PKR '.number_format($currentBalance, 2).'.',
+                        'amount_paid' => 'Paid amount must be between PKR 0.01 and PKR '.number_format($currentBalance, 2).'.',
                     ]);
                 }
             }

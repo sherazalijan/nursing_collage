@@ -60,7 +60,7 @@ class StudentFinanceController extends Controller
         abort_unless((int) $invoice->student_id === (int) $student->id, 403, 'Unauthorized access to this invoice.');
 
         $data = $request->validate([
-            'amount_to_pay' => ['required', 'numeric', 'min:1'],
+            'amount_to_pay' => ['required', 'numeric', 'gt:0'],
             'installment_label' => ['nullable', 'string', 'max:120'],
             'due_date' => ['nullable', 'date'],
         ]);
@@ -106,7 +106,7 @@ class StudentFinanceController extends Controller
         $data = $request->validate([
             'proof_file' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
             'installment_challan_id' => ['nullable', 'integer'],
-            'amount_paid' => ['nullable', 'numeric', 'min:1'],
+            'amount_paid' => ['nullable', 'numeric', 'gt:0'],
             'proof_reference' => ['nullable', 'string', 'max:150'],
             'proof_notes' => ['nullable', 'string', 'max:500'],
         ]);

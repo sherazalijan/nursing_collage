@@ -474,7 +474,7 @@ function toggleNoticeCohort() {
                     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; padding-top:8px; border-top:1px dashed #cbd5e1;">
                         <form method="POST" action="{{ route('tenant.finance.installment-challans.approve', $upload) }}" style="display:flex; gap:5px; align-items:center; flex:1;">
                             @csrf
-                            <input type="number" name="approved_amount" step="0.01" min="1" max="{{ max(1, (float)$upload->invoice?->balance) }}" value="{{ $upload->amount_to_pay }}" style="width:110px; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11.5px;" required>
+                            <input type="number" name="approved_amount" step="0.01" min="0.01" max="{{ max(0.01, (float)$upload->invoice?->balance) }}" value="{{ $upload->amount_to_pay }}" style="width:110px; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11.5px;" required>
                             <button type="submit" class="btn green sm" style="padding:5px 10px; font-size:11px;">✅ Approve &amp; Record Paid</button>
                         </form>
                         <form method="POST" action="{{ route('tenant.finance.installment-challans.reject', $upload) }}" style="display:flex; gap:4px; align-items:center;">
@@ -683,7 +683,7 @@ function toggleNoticeCohort() {
                                         Balance: <strong>PKR {{ number_format($invoice->balance, 2) }}</strong>
                                     </div>
                                     <div style="display:flex; gap:4px; margin-bottom:5px;">
-                                        <input type="number" name="amount_to_pay" min="1" max="{{ $invoice->balance }}" step="0.01" value="{{ round($invoice->balance / 2, 2) }}" placeholder="Pay Now PKR" required style="flex:1; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
+                                        <input type="number" name="amount_to_pay" min="0.01" max="{{ $invoice->balance }}" step="0.01" value="{{ round($invoice->balance / 2, 2) }}" placeholder="Pay Now PKR" required style="flex:1; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
                                         <input name="installment_label" placeholder="Label (e.g. 1st Inst)" style="flex:1; padding:5px; border:1px solid #cbd5e1; border-radius:4px; font-size:11px;">
                                     </div>
                                     <button type="submit" class="btn sm" style="background:#7c3aed; width:100%; padding:5px; font-size:11px;">Generate Partial Challan</button>

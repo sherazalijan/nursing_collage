@@ -1231,7 +1231,7 @@ class FinanceController extends Controller
     public function createInstallmentChallan(Request $request, FeeInvoice $invoice)
     {
         $data = $request->validate([
-            'amount_to_pay' => ['required', 'numeric', 'min:1'],
+            'amount_to_pay' => ['required', 'numeric', 'gt:0'],
             'installment_label' => ['nullable', 'string', 'max:120'],
             'due_date' => ['nullable', 'date'],
         ]);
@@ -1272,7 +1272,7 @@ class FinanceController extends Controller
     public function approveInstallmentProof(Request $request, FeeInstallmentChallan $installmentChallan)
     {
         $data = $request->validate([
-            'approved_amount' => ['nullable', 'numeric', 'min:1'],
+            'approved_amount' => ['nullable', 'numeric', 'gt:0'],
         ]);
 
         $payment = FinanceInstallmentService::approveProof(

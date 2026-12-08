@@ -170,7 +170,7 @@
                             <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
                                 <div>
                                     <label style="display:block; font-size:11px; font-weight:700; color:#334155; margin-bottom:3px;">Amount to Pay Now (PKR) *</label>
-                                    <input type="number" name="amount_to_pay" min="1" max="{{ $invoice->balance }}" step="0.01"
+                                    <input type="number" name="amount_to_pay" min="0.01" max="{{ $invoice->balance }}" step="0.01"
                                         value="{{ round($invoice->balance / 2, 2) }}" required
                                         oninput="updateRemainingPreview(this)"
                                         style="width:100%; padding:7px 9px; border:1px solid #cbd5e1; border-radius:6px; font-size:13px; font-weight:700;">
@@ -201,7 +201,7 @@
                             <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
                                 <div>
                                     <label style="display:block; font-size:11px; font-weight:700; color:#334155; margin-bottom:3px;">Amount Paid (PKR)</label>
-                                    <input type="number" name="amount_paid" min="1" max="{{ $invoice->balance }}" step="0.01" value="{{ $invoice->balance }}" required
+                                    <input type="number" name="amount_paid" min="0.01" max="{{ $invoice->balance }}" step="0.01" value="{{ $invoice->balance }}" required
                                         style="width:100%; padding:7px 9px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px;">
                                 </div>
                                 <div>
