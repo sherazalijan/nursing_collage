@@ -518,6 +518,10 @@ Route::middleware([
         FinanceController::class, 'downloadInstallmentProof',
     ])->name('installment-challans.proof');
 
+    Route::get('/students/{student}/ledger', [
+        FinanceController::class, 'studentLedger',
+    ])->name('students.ledger');
+
     Route::post('/installment-challans/{installmentChallan}/approve', [
         FinanceController::class, 'approveInstallmentProof',
     ])->name('installment-challans.approve');
@@ -535,6 +539,10 @@ Route::middleware([
     Route::get('/my/fees', [
         StudentFinanceController::class, 'index',
     ])->name('tenant.student.finance');
+
+    Route::get('/my/fees/ledger/export', [
+        StudentFinanceController::class, 'exportLedger',
+    ])->name('tenant.student.finance.ledger.export');
 
     Route::get('/my/fees/{invoice}/challan', [
         StudentFinanceController::class, 'challan',

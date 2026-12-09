@@ -21,6 +21,7 @@ use App\Models\StudentFeeAssignment;
 use App\Models\StudentScholarship;
 use App\Support\FinanceAmounts;
 use App\Support\FinanceInstallmentService;
+use App\Support\StudentPaymentLedger;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -997,12 +998,14 @@ class FinanceController extends Controller
 
         $college = request()->attributes->get('tenant');
         $challanSetting = FinanceChallanSetting::current($college?->name);
+        $previousArrears = StudentPaymentLedger::otherInvoicesArrears($invoice);
 
         $viewData = [
             'college' => $college,
             'invoice' => $invoice,
             'challanSetting' => $challanSetting,
             'installmentChallan' => $installmentChallan,
+            'previousArrears' => $previousArrears,
         ];
 
         if ($request->query('pdf') === '1') {
@@ -1015,6 +1018,28 @@ class FinanceController extends Controller
         }
 
         return view('admin.finance.challan', $viewData);
+    }
+
+    /**
+     * Full chronological Day-1-to-Today Payment Route & Running Ledger for a student.
+     */
+    public function studentLedger(Request $request, Student $student)
+    {
+        $ledger = StudentPaymentLedger::build($student);
+
+        if ($request->query('csv') === '1') {
+            $roll = preg_replace('/[^A-Za-z0-9_-]/', '_', (string) ($student->user?->username ?? $student->id));
+
+            return StudentPaymentLedger::toCsvResponse($ledger, "payment-ledger-{$roll}.csv");
+        }
+
+        return view('admin.finance.student-ledger', [
+            'ledger' => $ledger,
+            'student' => $ledger['student'],
+            'summary' => $ledger['summary'],
+            'semesterBreakdown' => $ledger['semester_breakdown'],
+            'events' => $ledger['events'],
+        ]);
     }
 
     /**

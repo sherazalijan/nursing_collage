@@ -177,7 +177,10 @@
     </section>
 
     <section class="info-card">
-        <h2>💳 Fee Challans &amp; Payment History</h2>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+            <h2 style="margin:0;">💳 Fee Challans &amp; Payment History</h2>
+            <a href="{{ route('tenant.finance.students.ledger', $student->id) }}" class="btn sm" style="background:#1e40af;">📜 Full Payment Route (Day 1 → Today) →</a>
+        </div>
         @if(($invoices ?? collect())->isNotEmpty())
             <div class="table-wrap">
                 <table>

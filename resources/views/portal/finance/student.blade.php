@@ -326,6 +326,74 @@
     @endforelse
 </div>
 
+<!-- Complete Payment Route (Day 1 -> Today) -->
+<div class="card" style="margin-top:20px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+        <div>
+            <h2 style="font-size:16px; font-weight:800; margin:0; color:#0f172a;">📜 Complete Payment Route &amp; Running Ledger (Day 1 → Today)</h2>
+            <p style="margin:3px 0 0 0; font-size:12px; color:#64748b;">
+                Full chronological record of every fee billed, old unpaid carry-forward, installment requested, proof uploaded, and verified receipt.
+            </p>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+            <a href="{{ route('tenant.student.finance.ledger.export') }}" class="btn sm gray">📥 Download Ledger CSV</a>
+        </div>
+    </div>
+
+    @if(isset($ledger) && $ledger['events']->isNotEmpty())
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Semester</th>
+                        <th>Activity</th>
+                        <th>Reference #</th>
+                        <th>Details</th>
+                        <th style="text-align:right;">+ Billed</th>
+                        <th style="text-align:right;">- Paid / Credit</th>
+                        <th style="text-align:right;">Running Balance</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach($ledger['events'] as $event)
+                    <tr>
+                        <td style="white-space:nowrap;">
+                            <strong>{{ $event['date']?->format('d M Y') ?? '—' }}</strong>
+                            <div style="font-size:11px; color:#64748b;">{{ $event['date']?->format('H:i') }}</div>
+                        </td>
+                        <td>{{ $event['semester'] }}</td>
+                        <td>
+                            <span class="pill" style="background:{{ $event['type'] === 'payment_received' ? '#dcfce7' : ($event['type'] === 'invoice_billed' ? '#e0f2fe' : '#f1f5f9') }}; color:{{ $event['type'] === 'payment_received' ? '#15803d' : ($event['type'] === 'invoice_billed' ? '#0369a1' : '#334155') }};">
+                                {{ $event['type_label'] }}
+                            </span>
+                        </td>
+                        <td><code>{{ $event['reference'] }}</code></td>
+                        <td>
+                            <strong>{{ $event['title'] }}</strong>
+                            @if(!empty($event['details']))
+                                <div style="font-size:11.5px; color:#64748b;">{{ $event['details'] }}</div>
+                            @endif
+                        </td>
+                        <td style="text-align:right; color:#b91c1c; font-weight:600; white-space:nowrap;">
+                            {{ $event['debit'] > 0 ? '+ PKR '.number_format($event['debit'], 2) : '—' }}
+                        </td>
+                        <td style="text-align:right; color:#15803d; font-weight:700; white-space:nowrap;">
+                            {{ $event['credit'] > 0 ? '- PKR '.number_format($event['credit'], 2) : '—' }}
+                        </td>
+                        <td style="text-align:right; font-weight:800; color:{{ $event['running_balance'] > 0 ? '#0f172a' : '#15803d' }}; white-space:nowrap;">
+                            PKR {{ number_format($event['running_balance'], 2) }}
+                        </td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+    @else
+        <div style="color:#64748b; font-size:12.5px;">No payment transactions recorded yet.</div>
+    @endif
+</div>
+
 @push('scripts')
 <script>
     function formatPkr(val) {

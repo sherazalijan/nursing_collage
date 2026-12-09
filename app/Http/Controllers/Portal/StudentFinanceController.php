@@ -9,6 +9,7 @@ use App\Models\FeeNotification;
 use App\Models\FinanceChallanSetting;
 use App\Models\Student;
 use App\Support\FinanceInstallmentService;
+use App\Support\StudentPaymentLedger;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -93,13 +94,27 @@ class StudentFinanceController extends Controller
             ->values();
 
         $feeNotifications = FeeNotification::activeForStudent($student);
+        $ledger = StudentPaymentLedger::build($student);
 
         return view('portal.finance.student', compact(
             'student',
             'invoices',
             'invoicesBySemester',
-            'feeNotifications'
+            'feeNotifications',
+            'ledger'
         ));
+    }
+
+    /**
+     * Download the student's complete Day-1-to-Today payment route & running ledger as CSV.
+     */
+    public function exportLedger()
+    {
+        $student = $this->ownedStudent();
+        $ledger = StudentPaymentLedger::build($student);
+        $roll = preg_replace('/[^A-Za-z0-9_-]/', '_', (string) ($student->user?->username ?? $student->id));
+
+        return StudentPaymentLedger::toCsvResponse($ledger, "my-payment-ledger-{$roll}.csv");
     }
 
     /**
@@ -226,12 +241,14 @@ class StudentFinanceController extends Controller
 
         $college = request()->attributes->get('tenant');
         $challanSetting = FinanceChallanSetting::current($college?->name);
+        $previousArrears = StudentPaymentLedger::otherInvoicesArrears($invoice);
 
         $viewData = [
             'college' => $college,
             'invoice' => $invoice,
             'challanSetting' => $challanSetting,
             'installmentChallan' => $installmentChallan,
+            'previousArrears' => $previousArrears,
         ];
 
         if ($request->query('pdf') === '1') {

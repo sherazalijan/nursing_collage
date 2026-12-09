@@ -678,6 +678,9 @@ function toggleNoticeCohort() {
                             <a href="{{ route('tenant.finance.invoices.challan', ['invoice' => $invoice, 'pdf' => 1]) }}" class="btn sm gray" style="padding:4px 8px; font-size:11px; text-align:center;">
                                 📥 PDF Download
                             </a>
+                            <a href="{{ route('tenant.finance.students.ledger', $invoice->student_id) }}" class="btn sm" style="background:#1e40af; padding:4px 8px; font-size:11px; text-align:center;">
+                                📜 Payment Route
+                            </a>
                             <a href="{{ \App\Support\WhatsAppHelper::feeChallanLink($invoice, $layoutCollege->name ?? 'Demo Nursing College') }}" target="_blank" class="btn sm green" style="padding:4px 8px; font-size:11px; text-align:center; background:#16a34a;" title="Send 1-Click WhatsApp Fee Reminder">
                                 📲 WhatsApp Alert
                             </a>

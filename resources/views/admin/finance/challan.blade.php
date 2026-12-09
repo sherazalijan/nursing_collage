@@ -527,6 +527,16 @@
                     </div>
                     @endif
                 @endif
+                @if(($previousArrears ?? 0) > 0)
+                    <div class="summary-row" style="border-top:1px dashed #cbd5e1; margin-top:4px; padding-top:4px; color:#9a3412; font-weight:700;">
+                        <span>Previous Unpaid Arrears (Other Semesters):</span>
+                        <span>+ PKR {{ number_format((float) $previousArrears, 2) }}</span>
+                    </div>
+                    <div class="summary-row" style="color:#b91c1c; font-weight:800;">
+                        <span>Total Combined Balance Due (Old + Current):</span>
+                        <span>PKR {{ number_format(((float) ($customInstallment ? $invoice->balance : $payableNow)) + (float) $previousArrears, 2) }}</span>
+                    </div>
+                @endif
             </div>
 
             <!-- Notes -->

@@ -21,6 +21,7 @@ use App\Models\Department;
 use App\Models\FeeHead;
 use App\Models\FeeInvoice;
 use App\Models\FeeInvoiceAdjustment;
+use App\Models\FeePayment;
 use App\Models\FeeStructure;
 use App\Models\FinanceChallanSetting;
 use App\Models\HospitalSite;
@@ -1652,6 +1653,137 @@ class BulkClassAndChallanCustomizationTest extends TestCase
         $clinicalRes->assertOk();
         $clinicalRes->assertSee('ROT-S2-01');
         $clinicalRes->assertSee('Surgical ICU');
+    }
+
+    public function test_student_day_one_to_current_payment_route_and_carried_forward_arrears(): void
+    {
+        $college = $this->createCollege('Demo College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('Accountant Demo', 'acct.demo', 'accountant');
+        $studentUser = $this->createTenantUser('Zainab Ali', 'bsn-ledger-01', 'student');
+
+        [$classA] = $this->createAcademicClasses($admin->id);
+        $term1 = AcademicTerm::findOrFail($classA->academic_term_id);
+        $program = Program::findOrFail($classA->program_id);
+        $cohort = Cohort::findOrFail($classA->cohort_id);
+        $session = AcademicSession::findOrFail($term1->academic_session_id);
+
+        $student = Student::create([
+            'user_id' => $studentUser->id,
+            'program_id' => $program->id,
+            'cohort_id' => $cohort->id,
+            'admission_date' => '2025-01-05',
+            'academic_status' => 'active',
+        ]);
+
+        StudentEnrollment::create([
+            'student_id' => $student->id,
+            'academic_term_id' => $term1->id,
+            'enrolled_at' => '2025-01-05',
+            'status' => 'active',
+        ]);
+
+        $feeStructure = FeeStructure::create([
+            'code' => 'LEDGER-FEE',
+            'name' => 'BSN Tuition',
+            'status' => 'active',
+            'created_by' => $admin->id,
+        ]);
+        $assignment = StudentFeeAssignment::create([
+            'student_id' => $student->id,
+            'fee_structure_id' => $feeStructure->id,
+            'academic_session_id' => $session->id,
+            'assigned_by' => $admin->id,
+            'status' => 'active',
+        ]);
+
+        // Semester 1 invoice (25,000), student pays 10,000 -> leaves 15,000 unpaid arrears
+        $inv1 = FeeInvoice::create([
+            'student_fee_assignment_id' => $assignment->id,
+            'student_id' => $student->id,
+            'invoice_number' => 'INV-LED-S1',
+            'challan_type' => 'Semester 1 Tuition Fee',
+            'issue_date' => '2025-01-10',
+            'due_date' => '2025-02-10',
+            'subtotal' => 25000,
+            'discount_amount' => 0,
+            'fine_amount' => 0,
+            'total_amount' => 25000,
+            'status' => 'partial',
+            'created_by' => $admin->id,
+        ]);
+
+        FeePayment::create([
+            'fee_invoice_id' => $inv1->id,
+            'receipt_number' => 'RCP-LED-001',
+            'amount' => 10000,
+            'payment_method' => 'bank_challan',
+            'reference' => 'SLIP-100',
+            'received_by' => $admin->id,
+            'received_at' => '2025-02-01 10:15:00',
+            'status' => 'posted',
+        ]);
+
+        // Semester 2 starts -> new 30,000 billed; old 15,000 + new 30,000 = 45,000 combined due
+        $inv2 = FeeInvoice::create([
+            'student_fee_assignment_id' => $assignment->id,
+            'student_id' => $student->id,
+            'invoice_number' => 'INV-LED-S2',
+            'challan_type' => 'Semester 2 Tuition Fee',
+            'issue_date' => '2025-07-10',
+            'due_date' => '2025-08-10',
+            'subtotal' => 30000,
+            'discount_amount' => 0,
+            'fine_amount' => 0,
+            'total_amount' => 30000,
+            'status' => 'unpaid',
+            'created_by' => $admin->id,
+        ]);
+
+        // 1. Admin/Accountant Day-1-to-Today Payment Route page & CSV
+        $adminLedger = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get("http://demo.test/admin/finance/students/{$student->id}/ledger");
+        $adminLedger->assertOk()
+            ->assertSee('Student Payment Route & Running Ledger')
+            ->assertSee('RCP-LED-001')
+            ->assertSee('INV-LED-S1')
+            ->assertSee('INV-LED-S2')
+            ->assertSee('25,000.00')
+            ->assertSee('15,000.00')
+            ->assertSee('45,000.00');
+
+        $csvRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get("http://demo.test/admin/finance/students/{$student->id}/ledger?csv=1");
+        $csvRes->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8');
+
+        // 2. Semester 2 printed challan shows Previous Unpaid Arrears + Total Combined Due
+        $challanRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($studentUser, 'tenant')
+            ->get("http://demo.test/my/fees/{$inv2->id}/challan");
+        $challanRes->assertOk()
+            ->assertSee('Previous Unpaid Arrears (Other Semesters):')
+            ->assertSee('+ PKR 15,000.00')
+            ->assertSee('Total Combined Balance Due (Old + Current):')
+            ->assertSee('PKR 45,000.00');
+
+        // 3. Student Fee Portal includes full Day-1-to-Today timeline & CSV export
+        $studentFees = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($studentUser, 'tenant')
+            ->get('http://demo.test/my/fees');
+        $studentFees->assertOk()
+            ->assertSee('Complete Payment Route & Running Ledger')
+            ->assertSee('RCP-LED-001')
+            ->assertSee('PKR 45,000.00');
+
+        $stuCsv = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($studentUser, 'tenant')
+            ->get('http://demo.test/my/fees/ledger/export');
+        $stuCsv->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8');
     }
 
     private function createAcademicClasses(int $creatorId): array
