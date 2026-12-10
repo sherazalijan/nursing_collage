@@ -42,7 +42,7 @@ td{vertical-align:middle}
         </div>
         <div style="display:flex;gap:9px;flex-wrap:wrap">
             <a class="btn secondary" href="{{ route('tenant.admin.academics.index') }}">Academic Management</a>
-            <a class="btn secondary" href="{{ route('tenant.admin.academics.lifecycle') }}">Student Lifecycle</a>
+            <a class="btn secondary" href="{{ route('tenant.admin.academics.lifecycle') }}">Change Semester</a>
             <a class="btn" href="{{ route('tenant.admin.academics.reports.export') }}">Export Student CSV</a>
         </div>
     </div>

@@ -36,8 +36,53 @@ class AcademicLifecycleController extends Controller
             ->withQueryString();
 
         $terms = AcademicTerm::with(['program', 'session'])
+            ->orderBy('program_id')
             ->orderBy('semester_number')
             ->get();
+
+        $db = DB::connection('tenant');
+
+        $classCountsByTerm = $db->table('academic_classes')
+            ->where('status', 'active')
+            ->selectRaw('academic_term_id, COUNT(*) as cnt')
+            ->groupBy('academic_term_id')
+            ->pluck('cnt', 'academic_term_id');
+
+        $activeByTermViaClass = $db->table('academic_class_memberships as m')
+            ->join('academic_classes as c', 'c.id', '=', 'm.academic_class_id')
+            ->join('students as s', 's.id', '=', 'm.student_id')
+            ->where('m.status', 'active')
+            ->where('c.status', 'active')
+            ->where('s.academic_status', 'active')
+            ->selectRaw('c.academic_term_id, COUNT(DISTINCT m.student_id) as cnt')
+            ->groupBy('c.academic_term_id')
+            ->pluck('cnt', 'academic_term_id');
+
+        $activeByTermViaEnroll = $db->table('student_enrollments as e')
+            ->join('students as s', 's.id', '=', 'e.student_id')
+            ->whereIn('e.status', ['enrolled', 'active'])
+            ->where('s.academic_status', 'active')
+            ->selectRaw('e.academic_term_id, COUNT(DISTINCT e.student_id) as cnt')
+            ->groupBy('e.academic_term_id')
+            ->pluck('cnt', 'academic_term_id');
+
+        $completedByTerm = $db->table('student_enrollments')
+            ->where('status', 'completed')
+            ->selectRaw('academic_term_id, COUNT(DISTINCT student_id) as cnt')
+            ->groupBy('academic_term_id')
+            ->pluck('cnt', 'academic_term_id');
+
+        $termStats = [];
+        foreach ($terms as $term) {
+            $termStats[$term->id] = [
+                'classes' => (int) ($classCountsByTerm->get($term->id) ?? 0),
+                'active_students' => max(
+                    (int) ($activeByTermViaClass->get($term->id) ?? 0),
+                    (int) ($activeByTermViaEnroll->get($term->id) ?? 0)
+                ),
+                'completed_students' => (int) ($completedByTerm->get($term->id) ?? 0),
+            ];
+        }
 
         $cohorts = Cohort::with('program')
             ->orderBy('name')
@@ -55,9 +100,50 @@ class AcademicLifecycleController extends Controller
         return view('admin.academics.lifecycle', compact(
             'students',
             'terms',
+            'termStats',
             'cohorts',
             'transitions'
         ));
+    }
+
+    public function shiftSemester(Request $request, StudentAcademicLifecycle $lifecycle)
+    {
+        $data = $request->validate([
+            'source_term_id' => ['required', 'integer', 'exists:tenant.academic_terms,id'],
+            'target_term_id' => ['nullable', 'integer', 'exists:tenant.academic_terms,id'],
+            'next_semester_number' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'effective_on' => ['nullable', 'date'],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        try {
+            $result = $lifecycle->shiftWholeSemester(
+                (int) $data['source_term_id'],
+                ! empty($data['target_term_id']) ? (int) $data['target_term_id'] : null,
+                ! empty($data['next_semester_number']) ? (int) $data['next_semester_number'] : null,
+                (int) Auth::guard('tenant')->id(),
+                $data['effective_on'] ?? now()->toDateString(),
+                $data['reason'] ?? null
+            );
+
+            return redirect()->route('tenant.admin.academics.lifecycle')
+                ->with(
+                    'success',
+                    "Changed Semester {$result['source_semester']} → Semester {$result['target_semester']}: "
+                    ."{$result['moved_students']} student(s) moved cleanly and {$result['created_classes']} new section(s) set up. "
+                    ."All old Semester {$result['source_semester']} records remain untouched!"
+                );
+        } catch (ValidationException $e) {
+            return back()
+                ->withInput()
+                ->withErrors($e->errors());
+        } catch (Throwable $e) {
+            report($e);
+
+            return back()
+                ->withInput()
+                ->withErrors(['source_term_id' => 'Could not change semester: '.$e->getMessage()]);
+        }
     }
 
     public function promote(Request $request, StudentAcademicLifecycle $lifecycle)

@@ -86,6 +86,7 @@
     <div class="muted">Active Classes &amp; Sections: <strong>{{ $classes->total() }}</strong> across <strong>{{ $classesBySemester->count() }}</strong> semester folder(s)</div>
     <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
         <a class="btn green sm" href="#class-list">Manage Rosters ↓</a>
+        <a class="btn sm" style="background:#0f766e;" href="{{ route('tenant.admin.academics.lifecycle') }}">🔄 Change Semester (Move Whole Semester) →</a>
         <a class="btn sm" href="{{ route('tenant.admin.users.index', ['role' => 'student']) }}">👥 All-in-One Student Directory →</a>
     </div>
 </section>
@@ -113,7 +114,12 @@
                         <td>Semester {{ $class->semester_number }}</td>
                         <td><span class="pill">Section {{ $class->section }}</span></td>
                         <td>{{ $class->cohort_name ?? '—' }}</td>
-                        <td><strong>{{ $class->student_count }}</strong>{{ $class->capacity ? ' / '.$class->capacity : '' }}</td>
+                        <td>
+                            <strong>{{ $class->student_count }}</strong>{{ $class->capacity ? ' / '.$class->capacity : '' }}
+                            @if(($class->completed_count ?? 0) > 0)
+                                <div class="muted" style="font-size:11px;">{{ $class->completed_count }} old record(s)</div>
+                            @endif
+                        </td>
                         <td>{{ ucfirst($class->status) }}</td>
                         <td style="white-space:nowrap;">
                             <a class="btn sm" href="{{ route('tenant.admin.academics.classes', ['class_id'=>$class->id, 'academic_term_id' => $selectedTermId]) }}">Manage</a>

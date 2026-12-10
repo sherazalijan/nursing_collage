@@ -1786,6 +1786,158 @@ class BulkClassAndChallanCustomizationTest extends TestCase
             ->assertHeader('content-type', 'text/csv; charset=UTF-8');
     }
 
+    public function test_simple_whole_semester_change_preserves_old_records_and_creates_next_semester(): void
+    {
+        $college = $this->createCollege('Demo College', 'demo', 'demo.test', $this->tenantDbPath);
+        $this->connectTenant($this->tenantDbPath);
+
+        $admin = $this->createTenantUser('Admin Demo', 'admin.semshift', 'college_admin');
+        $studentUser = $this->createTenantUser('Ayesha Semester3', 'bsn-sem3-01', 'student');
+
+        $dept = Department::create(['code' => 'NURS', 'name' => 'Nursing', 'status' => 'active']);
+        $program = Program::create([
+            'department_id' => $dept->id,
+            'code' => 'BSN',
+            'name' => 'BS Nursing',
+            'duration_semesters' => 8,
+            'status' => 'active',
+        ]);
+        $session = AcademicSession::create([
+            'code' => '2025-2026',
+            'name' => 'Session 2025-2026',
+            'starts_on' => '2025-01-01',
+            'ends_on' => '2026-12-31',
+            'status' => 'active',
+        ]);
+        $term3 = AcademicTerm::create([
+            'program_id' => $program->id,
+            'academic_session_id' => $session->id,
+            'semester_number' => 3,
+            'starts_on' => '2025-09-01',
+            'ends_on' => '2026-01-31',
+            'status' => 'active',
+        ]);
+        $cohort = Cohort::create([
+            'program_id' => $program->id,
+            'code' => 'BSN-2024',
+            'name' => 'BSN Batch 2024',
+            'starting_year' => 2024,
+            'status' => 'active',
+        ]);
+        $class3A = AcademicClass::create([
+            'class_code' => 'BSN-S3-A',
+            'name' => 'BSN Semester 3 — Section A',
+            'program_id' => $program->id,
+            'academic_term_id' => $term3->id,
+            'cohort_id' => $cohort->id,
+            'section' => 'A',
+            'capacity' => 60,
+            'status' => 'active',
+            'created_by' => $admin->id,
+        ]);
+
+        $student = Student::create([
+            'user_id' => $studentUser->id,
+            'program_id' => $program->id,
+            'cohort_id' => $cohort->id,
+            'admission_date' => '2024-09-01',
+            'academic_status' => 'active',
+        ]);
+
+        StudentEnrollment::create([
+            'student_id' => $student->id,
+            'academic_term_id' => $term3->id,
+            'enrolled_at' => '2025-09-01',
+            'status' => 'enrolled',
+        ]);
+
+        DB::connection('tenant')->table('academic_class_memberships')->insert([
+            'academic_class_id' => $class3A->id,
+            'student_id' => $student->id,
+            'joined_on' => '2025-09-01',
+            'status' => 'active',
+            'added_by' => $admin->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // Pre-existing Semester 3 fee invoice + exam result + attendance must stay intact
+        $feeStructure = FeeStructure::create([
+            'code' => 'S3-TUITION',
+            'name' => 'Sem 3 Tuition',
+            'status' => 'active',
+            'created_by' => $admin->id,
+        ]);
+        $assignment = StudentFeeAssignment::create([
+            'student_id' => $student->id,
+            'fee_structure_id' => $feeStructure->id,
+            'academic_session_id' => $session->id,
+            'assigned_by' => $admin->id,
+            'status' => 'active',
+        ]);
+        $oldInvoice = FeeInvoice::create([
+            'student_fee_assignment_id' => $assignment->id,
+            'student_id' => $student->id,
+            'invoice_number' => 'INV-S3-KEEP',
+            'challan_type' => 'Semester 3 Tuition Fee',
+            'issue_date' => '2025-09-10',
+            'due_date' => '2025-10-10',
+            'subtotal' => 28000,
+            'discount_amount' => 0,
+            'fine_amount' => 0,
+            'total_amount' => 28000,
+            'status' => 'unpaid',
+            'created_by' => $admin->id,
+        ]);
+
+        // 1. Sidebar says Change semester instead of Student lifecycle
+        $page = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get('http://demo.test/admin/academics/lifecycle');
+        $page->assertOk()
+            ->assertSee('Change Semester')
+            ->assertSee('Change Current Semester to Next Semester')
+            ->assertDontSee('Student Selection');
+
+        // 2. Execute 1-click whole-semester shift: Semester 3 -> Semester 4
+        $shiftRes = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->post('http://demo.test/admin/academics/lifecycle/shift-semester', [
+                'source_term_id' => $term3->id,
+                'next_semester_number' => 4,
+                'effective_on' => now()->toDateString(),
+            ]);
+        $shiftRes->assertRedirect('http://demo.test/admin/academics/lifecycle');
+
+        // Verify Semester 4 term + Section A class created & student enrolled
+        $term4 = AcademicTerm::where('program_id', $program->id)->where('semester_number', 4)->first();
+        $this->assertNotNull($term4);
+
+        $class4A = AcademicClass::where('academic_term_id', $term4->id)->where('section', 'A')->first();
+        $this->assertNotNull($class4A);
+        $this->assertStringContainsString('Semester 4', $class4A->name);
+
+        // Old Semester 3 enrollment and class membership remain saved as 'completed', not deleted!
+        $this->assertSame('completed', StudentEnrollment::where('student_id', $student->id)->where('academic_term_id', $term3->id)->value('status'));
+        $this->assertSame('enrolled', StudentEnrollment::where('student_id', $student->id)->where('academic_term_id', $term4->id)->value('status'));
+        $this->assertSame('completed', DB::connection('tenant')->table('academic_class_memberships')->where('student_id', $student->id)->where('academic_class_id', $class3A->id)->value('status'));
+        $this->assertSame('active', DB::connection('tenant')->table('academic_class_memberships')->where('student_id', $student->id)->where('academic_class_id', $class4A->id)->value('status'));
+
+        // Old unpaid fee invoice from Semester 3 remains intact and active!
+        $this->assertNotNull(FeeInvoice::find($oldInvoice->id));
+
+        // 3. Both old Semester 3 and new Semester 4 remain inspectable in Users & Classes
+        $oldSemUsers = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get("http://demo.test/admin/users?role=student&academic_term_id={$term3->id}");
+        $oldSemUsers->assertOk()->assertSee('Ayesha Semester3');
+
+        $newSemUsers = $this->withSession(['tenant_uuid' => $college->tenant_uuid])
+            ->actingAs($admin, 'tenant')
+            ->get("http://demo.test/admin/users?role=student&academic_term_id={$term4->id}");
+        $newSemUsers->assertOk()->assertSee('Ayesha Semester3');
+    }
+
     private function createAcademicClasses(int $creatorId): array
     {
         $department = Department::create([

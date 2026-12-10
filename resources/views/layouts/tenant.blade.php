@@ -137,7 +137,7 @@
                 <a class="nav-link {{ request()->routeIs('tenant.admin.academics.index') ? 'active' : '' }}" href="{{ route('tenant.admin.academics.index') }}"><span class="nav-icon">📚</span> Academics</a>
                 <a class="nav-link {{ request()->routeIs('tenant.admin.academics.classes*') ? 'active' : '' }}" href="{{ route('tenant.admin.academics.classes') }}"><span class="nav-icon">🏫</span> Classes & sections</a>
                 <a class="nav-link {{ request()->routeIs('tenant.admin.academics.rosters.*') ? 'active' : '' }}" href="{{ route('tenant.admin.academics.rosters.index') }}"><span class="nav-icon">🧾</span> Class rosters</a>
-                <a class="nav-link {{ request()->routeIs('tenant.admin.academics.lifecycle*') ? 'active' : '' }}" href="{{ route('tenant.admin.academics.lifecycle') }}"><span class="nav-icon">🎓</span> Student lifecycle</a>
+                <a class="nav-link {{ request()->routeIs('tenant.admin.academics.lifecycle*') ? 'active' : '' }}" href="{{ route('tenant.admin.academics.lifecycle') }}"><span class="nav-icon">🔄</span> Change semester</a>
                 <a class="nav-link {{ request()->routeIs('tenant.admin.parents.*') ? 'active' : '' }}" href="{{ route('tenant.admin.parents.index') }}"><span class="nav-icon">👨‍👩‍👧</span> Parent access</a>
                 <a class="nav-link {{ request()->routeIs('tenant.timetable.*') ? 'active' : '' }}" href="{{ route('tenant.timetable.index') }}"><span class="nav-icon">🗓️</span> Timetable</a>
             @endif

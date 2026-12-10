@@ -954,6 +954,7 @@ Route::middleware([
     ->controller(AcademicLifecycleController::class)
     ->group(function () {
         Route::get('/', 'index')->name('');
+        Route::post('/shift-semester', 'shiftSemester')->name('.shift-semester');
         Route::post('/preview', 'preview')->name('.preview');
         Route::post('/promote', 'promote')->name('.promote');
         Route::post('/transfer', 'transfer')->name('.transfer');

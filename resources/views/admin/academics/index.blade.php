@@ -50,8 +50,9 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
             <a href="{{ route('tenant.admin.academics.classes') }}" class="btn gray sm">🏫 Classes &amp; Sections</a>
+            <a href="{{ route('tenant.admin.academics.lifecycle') }}" class="btn green sm">🔄 Change Semester</a>
             <a href="{{ route('tenant.admin.users.import') }}" class="btn sm">⚡ Bulk Import Students</a>
-            <a href="{{ route('tenant.guide') }}" class="btn green sm">📖 Step-by-Step Guide</a>
+            <a href="{{ route('tenant.guide') }}" class="btn gray sm">📖 Step-by-Step Guide</a>
         </div>
     </div>
 

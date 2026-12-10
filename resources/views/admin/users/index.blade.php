@@ -217,28 +217,33 @@
 
     @if(($classesBySemester ?? collect())->isNotEmpty())
         <div class="panel" style="margin-bottom:14px;padding:12px 14px;">
-            <div style="font-size:11px;font-weight:800;color:#475569;text-transform:uppercase;margin-bottom:8px;">
-                📚 Browse Semester-Wise &amp; Class-Wise (Click a Semester to open its Classes)
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                <div style="font-size:11px;font-weight:800;color:#475569;text-transform:uppercase;">
+                    📚 Browse Semester-Wise &amp; Class-Wise (Click a Semester to open its Classes)
+                </div>
+                <a href="{{ route('tenant.admin.academics.lifecycle') }}" style="font-size:11.5px;font-weight:700;color:#15803d;text-decoration:none;">🔄 Change / Move Whole Semester →</a>
             </div>
             <div style="display:flex;flex-direction:column;gap:8px;">
                 @foreach($classesBySemester as $semLabel => $semClasses)
                     @php
                         $semTermId = $semClasses->first()?->academic_term_id;
-                        $semStudentSum = $semClasses->sum('active_students_count');
+                        $semActiveSum = $semClasses->sum('active_students_count');
+                        $semCompletedSum = $semClasses->sum('completed_students_count');
                         $isOpen = $loop->first || ((string)$currentTermId === (string)$semTermId) || $semClasses->contains('id', (int)$currentClassId);
                     @endphp
                     <details @if($isOpen) open @endif style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;">
                         <summary style="cursor:pointer;font-size:12.5px;font-weight:800;color:#0f172a;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                            <span>📂 {{ $semLabel }} <span style="font-weight:600;color:#64748b;">({{ $semClasses->count() }} class(es) · {{ $semStudentSum }} student slot(s))</span></span>
+                            <span>📂 {{ $semLabel }} <span style="font-weight:600;color:#64748b;">({{ $semClasses->count() }} class(es) · {{ $semActiveSum }} active{{ $semCompletedSum > 0 ? ", {$semCompletedSum} old record(s)" : '' }})</span></span>
                             @if($semTermId)
                                 <a href="{{ route('tenant.admin.users.index', ['role' => 'student', 'academic_term_id' => $semTermId]) }}" style="font-size:11px;color:#2563eb;text-decoration:underline;">Show All in {{ $semLabel }} →</a>
                             @endif
                         </summary>
                         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
                             @foreach($semClasses as $cls)
+                                @php $clsCount = $cls->active_students_count > 0 ? $cls->active_students_count : $cls->completed_students_count; @endphp
                                 <a href="{{ route('tenant.admin.users.index', ['role' => 'student', 'academic_class_id' => $cls->id]) }}"
                                    style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:14px;text-decoration:none;border:1px solid {{ (string)$currentClassId === (string)$cls->id ? '#2563eb' : '#cbd5e1' }};background:{{ (string)$currentClassId === (string)$cls->id ? '#2563eb' : '#fff' }};color:{{ (string)$currentClassId === (string)$cls->id ? '#fff' : '#334155' }};">
-                                    🏫 {{ $cls->name }} (Sec {{ $cls->section }}) · {{ $cls->active_students_count }}
+                                    🏫 {{ $cls->name }} (Sec {{ $cls->section }}) · {{ $clsCount }}{{ $cls->active_students_count == 0 && $cls->completed_students_count > 0 ? ' old' : '' }}
                                 </a>
                             @endforeach
                         </div>

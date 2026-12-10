@@ -55,8 +55,15 @@ class AcademicClassController extends Controller
             ->groupBy('academic_class_id')
             ->pluck('cnt', 'academic_class_id');
 
+        $completedCountsByClass = $db->table('academic_class_memberships')
+            ->where('status', 'completed')
+            ->selectRaw('academic_class_id, COUNT(*) as cnt')
+            ->groupBy('academic_class_id')
+            ->pluck('cnt', 'academic_class_id');
+
         foreach ($classes as $class) {
             $class->student_count = (int) ($countsByClass->get($class->id) ?? 0);
+            $class->completed_count = (int) ($completedCountsByClass->get($class->id) ?? 0);
         }
 
         $classesBySemester = $classes->getCollection()->groupBy(function ($class) {

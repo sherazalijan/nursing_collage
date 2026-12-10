@@ -1,201 +1,243 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-@include('partials.mobile-lock')
-<title>Academic Lifecycle | NEXUS</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#202b3c;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-main{max-width:1450px;margin:auto;padding:30px}.heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;gap:15px;flex-wrap:wrap}
-h1{font-size:25px;margin:0 0 6px}.muted{color:#788599;font-size:13px}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-bottom:22px}
-.card{background:#fff;border:1px solid #e7ebf1;border-radius:13px;padding:22px;box-shadow:0 3px 12px #172b4d08}
-.card h2{font-size:17px;margin:0 0 18px}.field{margin-bottom:13px}.field label{display:block;font-size:12px;font-weight:650;margin-bottom:6px;color:#596579}
-input,select,textarea{width:100%;padding:11px 12px;border:1px solid #dfe4ec;border-radius:7px;background:white;font:inherit;font-size:13px;color:#273449}
-textarea{min-height:65px;resize:vertical}.btn{border:0;border-radius:7px;padding:11px 16px;background:#2563eb;color:white;font-weight:650;cursor:pointer}.btn:hover{background:#1d4ed8}
-.btn.green{background:#12845b}.btn.green:hover{background:#08734d}
-table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:#728096;background:#f8f9fb;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
-th,td{padding:13px 11px;border-bottom:1px solid #edf0f4}td{vertical-align:middle}
-.table-wrap{overflow-x:auto}.pill{padding:4px 8px;background:#eef4ff;color:#2456a6;border-radius:20px;font-size:11px}
-.alert{padding:13px 16px;border-radius:8px;margin-bottom:15px;background:#e8f7ef;color:#12643e;font-size:13px}
-.alert.error{background:#fff0ed;color:#a83225}.actions{display:flex;gap:10px;flex-wrap:wrap}
-.toolbar{display:flex;gap:10px;margin-bottom:15px;flex-wrap:wrap}.toolbar input{max-width:300px}
-.pagination{margin-top:18px}.pagination nav{display:flex;justify-content:space-between}
-.small{font-size:11px;color:#788599}
-@media(max-width:800px){main{padding:16px}.grid{grid-template-columns:1fr}.card{padding:16px}}
-</style>
-</head>
-<body>
-<main>
-    <div class="heading">
-        <div>
-            <h1>Academic Lifecycle</h1>
-            <div class="muted">Student promotions, cohort transfers and academic transition records</div>
-        </div>
-        <a href="{{ route('tenant.admin.academics.index') }}" class="btn" style="text-decoration:none">Academic Management</a>
+@extends('layouts.tenant')
+
+@section('title', 'Change Semester | ' . ($college->name ?? 'NEXUS'))
+
+@section('crumb')
+    <a href="{{ route('tenant.admin.academics.index') }}">Academics</a>
+    <span>›</span>
+    <strong>🔄 Change Semester (Move Whole Semester)</strong>
+@endsection
+
+@section('content')
+<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:18px;">
+    <div>
+        <h1 style="font-size:22px;font-weight:800;color:var(--ink);margin:0 0 4px 0;">🔄 Change Semester (Simple 1-Step Rollover)</h1>
+        <p class="muted" style="margin:0;">
+            Select a whole semester (for example <strong>Semester 3</strong>) and move it to the next semester (<strong>Semester 4</strong>). All old attendance, exam results, clinical logs, and fee records remain safe and untouched.
+        </p>
     </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="{{ route('tenant.admin.academics.classes') }}" class="btn gray sm">🏫 Classes &amp; Sections</a>
+        <a href="{{ route('tenant.admin.users.index', ['role' => 'student']) }}" class="btn gray sm">👥 Students Directory</a>
+        <a href="{{ route('tenant.admin.academics.index') }}" class="btn sm">📚 Academic Setup</a>
+    </div>
+</div>
 
-    @if(session('success'))
-        <div class="alert">{{ session('success') }}</div>
-    @endif
+@if(session('success'))
+    <div class="notice">{{ session('success') }}</div>
+@endif
 
-    @if(session('failures'))
-        <div class="alert error">
-            <strong>Some operations could not be completed:</strong>
-            <ul>@foreach(session('failures') as $failure)<li>{{ $failure }}</li>@endforeach</ul>
-        </div>
-    @endif
+@if($errors->any())
+    <div class="notice err">
+        @foreach($errors->all() as $error)
+            <div>{{ $error }}</div>
+        @endforeach
+    </div>
+@endif
 
-    <div class="grid">
-        <section class="card">
-            <h2>Semester Promotion</h2>
-            <p class="muted">Select students and promote them to a later semester. Each student is validated independently.</p>
-            <form method="POST" action="{{ route('tenant.admin.academics.lifecycle.promote') }}" id="promotionForm">
-                @csrf
-                <div class="field">
-                    <label>Target academic term</label>
-                    <select name="target_term_id" required>
-                        <option value="">Select target term</option>
+@if(session('failures'))
+    <div class="notice err">
+        <strong>Some operations could not be completed:</strong>
+        <ul style="margin:6px 0 0 18px;">
+            @foreach(session('failures') as $failure)
+                <li>{{ $failure }}</li>
+            @endforeach
+        </ul>
+    </div>
+@endif
+
+<!-- Primary Simple 1-Step Semester Switch Card -->
+<section class="card" style="border-top:4px solid #16a34a;background:linear-gradient(180deg,#f0fdf4 0%,#ffffff 110px);margin-bottom:20px;">
+    <h2 style="font-size:17px;font-weight:800;color:#14532d;margin:0 0 6px 0;">⚡ Change Current Semester to Next Semester</h2>
+    <p class="muted" style="margin:0 0 16px 0;">
+        No need to select students one by one or manually recreate sections. Choose the current semester below and click <strong>Change Whole Semester Now</strong>.
+    </p>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;align-items:start;">
+        <form method="POST" action="{{ route('tenant.admin.academics.lifecycle.shift-semester') }}"
+              onsubmit="return confirm('Move all active students and class sections from the selected semester into the new semester? All old records remain safely preserved.')">
+            @csrf
+            <div style="margin-bottom:12px;">
+                <label style="display:block;font-size:12px;font-weight:700;margin-bottom:5px;color:#334155;">1. Select Current Semester to Move <span style="color:#dc2626;">*</span></label>
+                <select name="source_term_id" id="sourceTermSelect" required onchange="syncSuggestedNextSemester()">
+                    <option value="">-- Choose current semester (e.g. Semester 3) --</option>
+                    @foreach($terms as $term)
+                        @php $stat = $termStats[$term->id] ?? ['classes' => 0, 'active_students' => 0, 'completed_students' => 0]; @endphp
+                        <option value="{{ $term->id }}"
+                                data-sem="{{ $term->semester_number }}"
+                                @selected(old('source_term_id') == $term->id)>
+                            {{ $term->program?->code ?? $term->program?->name ?? 'Program' }} · Semester {{ $term->semester_number }}
+                            {{ $term->session ? '('.$term->session->name.')' : '' }}
+                            — {{ $stat['active_students'] }} active student(s), {{ $stat['classes'] }} class(es)
+                        </option>
+                    @endforeach
+                </select>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+                <div>
+                    <label style="display:block;font-size:12px;font-weight:700;margin-bottom:5px;color:#334155;">2. New Semester Number <span style="color:#dc2626;">*</span></label>
+                    <input type="number" name="next_semester_number" id="nextSemesterInput" min="1" max="20"
+                           value="{{ old('next_semester_number', 2) }}" required
+                           placeholder="e.g. 4">
+                </div>
+                <div>
+                    <label style="display:block;font-size:12px;font-weight:700;margin-bottom:5px;color:#334155;">Or Pick Existing Term (Optional)</label>
+                    <select name="target_term_id" id="targetTermSelect">
+                        <option value="">Auto-create / match next semester</option>
                         @foreach($terms as $term)
-                            <option value="{{ $term->id }}">{{ $term->program?->name }} — {{ $term->session?->name }} — Semester {{ $term->semester_number }}</option>
+                            <option value="{{ $term->id }}" @selected(old('target_term_id') == $term->id)>
+                                {{ $term->program?->code ?? $term->program?->name ?? 'Program' }} · Semester {{ $term->semester_number }}
+                                {{ $term->session ? '('.$term->session->name.')' : '' }}
+                            </option>
                         @endforeach
                     </select>
                 </div>
-                <div class="field">
-                    <label>New cohort (optional)</label>
-                    <select name="target_cohort_id">
-                        <option value="">Keep current cohort</option>
-                        @foreach($cohorts as $cohort)
-                            <option value="{{ $cohort->id }}">{{ $cohort->name }} — {{ $cohort->program?->name }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div class="field"><label>Effective date</label><input type="date" name="effective_on" value="{{ date('Y-m-d') }}" required></div>
-                <div class="field"><label>Reason</label><input name="reason" maxlength="2000" placeholder="e.g. Successful completion of previous semester"></div>
-                <div class="field"><label>Remarks</label><textarea name="remarks" placeholder="Additional academic notes"></textarea></div>
-                <div class="actions">
-                    <button class="btn" type="submit"
-                        formaction="{{ route('tenant.admin.academics.lifecycle.preview') }}"
-                        formmethod="POST">Preview eligibility</button>
-                    <button class="btn green" type="submit">Promote selected students</button>
-                </div>
-            </form>
-        </section>
+            </div>
 
-        <section class="card">
-            <h2>Cohort Transfer</h2>
-            <p class="muted">Transfer selected students between cohorts within the same academic program.</p>
-            <form method="POST" action="{{ route('tenant.admin.academics.lifecycle.transfer') }}" id="transferForm">
-                @csrf
-                <div class="field">
-                    <label>Destination cohort</label>
-                    <select name="target_cohort_id" required>
-                        <option value="">Select destination cohort</option>
-                        @foreach($cohorts as $cohort)
-                            <option value="{{ $cohort->id }}">{{ $cohort->name }} — {{ $cohort->program?->name }}</option>
-                        @endforeach
-                    </select>
+            <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:12px;margin-bottom:14px;">
+                <div>
+                    <label style="display:block;font-size:12px;font-weight:700;margin-bottom:5px;color:#334155;">Effective Date</label>
+                    <input type="date" name="effective_on" value="{{ old('effective_on', now()->toDateString()) }}" required>
                 </div>
-                <div class="field"><label>Effective date</label><input type="date" name="effective_on" value="{{ date('Y-m-d') }}" required></div>
-                <div class="field"><label>Reason</label><input name="reason" maxlength="2000" placeholder="Reason for transfer"></div>
-                <div class="field"><label>Remarks</label><textarea name="remarks" placeholder="Additional notes"></textarea></div>
-                <button class="btn green" type="submit">Transfer selected students</button>
-            </form>
-            <p class="small">Select students from the list below before submitting either operation.</p>
-        </section>
+                <div>
+                    <label style="display:block;font-size:12px;font-weight:700;margin-bottom:5px;color:#334155;">Note / Reason (Optional)</label>
+                    <input name="reason" value="{{ old('reason') }}" placeholder="e.g. Moving Semester 3 batch into Semester 4">
+                </div>
+            </div>
+
+            <button type="submit" class="btn green">🔄 Change Whole Semester Now</button>
+        </form>
+
+        <div style="background:#ffffff;border:1px solid #bbf7d0;border-radius:10px;padding:16px;">
+            <div style="font-size:13px;font-weight:800;color:#14532d;margin-bottom:10px;">How This Protects Old Records &amp; Starts the New Semester:</div>
+            <ul style="margin:0;padding-left:18px;font-size:12.5px;color:#334155;line-height:1.65;">
+                <li><strong>Old data remains identical:</strong> All past attendance, exam results, clinical logs, and fee invoices stay safely inside the old semester folder (e.g. Semester 3).</li>
+                <li><strong>New semester starts ready:</strong> Automatically creates the new semester &amp; matching Section A / Section B classes if needed and moves every active student cleanly.</li>
+                <li><strong>Cumulative totals keep adding:</strong> Unpaid fees from earlier semesters carry forward automatically, and published grades continue adding into cumulative CGPA.</li>
+            </ul>
+        </div>
     </div>
+</section>
 
-    <section class="card" style="margin-bottom:22px">
-        <h2>Student Selection</h2>
-        <form method="GET" class="toolbar">
-            <input name="search" value="{{ request('search') }}" placeholder="Search student name, email or ID">
-            <select name="cohort_id" style="max-width:240px">
-                <option value="">All cohorts</option>
+<!-- Live Semester Overview Folders -->
+<section class="card" style="margin-bottom:20px;">
+    <h2 style="font-size:16px;font-weight:800;margin:0 0 10px 0;">📁 Current &amp; Past Semesters Overview</h2>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Program &amp; Semester</th>
+                    <th>Academic Session</th>
+                    <th>Classes / Sections</th>
+                    <th>Active Students</th>
+                    <th>Preserved Old Students</th>
+                    <th>Status</th>
+                    <th>Inspect</th>
+                </tr>
+            </thead>
+            <tbody>
+            @forelse($terms as $term)
+                @php $stat = $termStats[$term->id] ?? ['classes' => 0, 'active_students' => 0, 'completed_students' => 0]; @endphp
+                <tr>
+                    <td><strong>{{ $term->program?->name ?? 'Program' }} · Semester {{ $term->semester_number }}</strong></td>
+                    <td>{{ $term->session?->name ?? '—' }}</td>
+                    <td>{{ $stat['classes'] }} class(es)</td>
+                    <td><strong style="color:#15803d;">{{ $stat['active_students'] }}</strong></td>
+                    <td style="color:#475569;">{{ $stat['completed_students'] }} archived/completed</td>
+                    <td>
+                        <span style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:{{ $term->status === 'completed' ? '#e2e8f0' : '#dcfce7' }};color:{{ $term->status === 'completed' ? '#334155' : '#15803d' }};">
+                            {{ ucfirst($term->status ?? 'active') }}
+                        </span>
+                    </td>
+                    <td style="white-space:nowrap;">
+                        <a href="{{ route('tenant.admin.users.index', ['role' => 'student', 'academic_term_id' => $term->id]) }}" class="btn sm">View Students →</a>
+                    </td>
+                </tr>
+            @empty
+                <tr><td colspan="7" class="muted">No semesters created yet. Create your first semester in Academic Setup.</td></tr>
+            @endforelse
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<!-- Student Directory Lookup & Recent Semester Changes -->
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:18px;">
+    <section class="card">
+        <h2 style="font-size:16px;font-weight:800;margin:0 0 10px 0;">👥 Quick Student Search</h2>
+        <form method="GET" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            <input name="search" value="{{ request('search') }}" placeholder="Search student name, email, admission no" style="flex:1;min-width:180px;">
+            <select name="cohort_id" style="max-width:190px;">
+                <option value="">All batches</option>
                 @foreach($cohorts as $cohort)
                     <option value="{{ $cohort->id }}" @selected((string)request('cohort_id') === (string)$cohort->id)>{{ $cohort->name }}</option>
                 @endforeach
             </select>
-            <button class="btn" type="submit">Search</button>
-            <a href="{{ route('tenant.admin.academics.lifecycle') }}" style="padding:10px;color:#52627a">Clear</a>
+            <button class="btn sm" type="submit">Search</button>
+            <a href="{{ route('tenant.admin.academics.lifecycle') }}" class="btn gray sm">Reset</a>
         </form>
 
-        <div class="actions" style="margin-bottom:12px">
-            <button type="button" class="btn" onclick="selectAll(true)">Select all on page</button>
-            <button type="button" class="btn" style="background:#64748b" onclick="selectAll(false)">Clear selection</button>
-            <span class="muted" id="selectedCount">0 selected</span>
-        </div>
-
         <div class="table-wrap">
-        <table>
-            <thead><tr><th><input type="checkbox" onclick="togglePage(this)" style="width:auto"></th><th>Student</th><th>Program</th><th>Cohort</th><th>Academic status</th></tr></thead>
-            <tbody>
-            @forelse($students as $student)
-                <tr>
-                    <td><input class="student-check" type="checkbox" value="{{ $student->id }}" style="width:auto"></td>
-                    <td><strong>{{ $student->user?->name ?? 'Student #'.$student->id }}</strong><div class="small">{{ $student->user?->email }}</div></td>
-                    <td>{{ $student->program?->name ?? $student->program_name ?? '—' }}</td>
-                    <td>{{ $student->cohort?->name ?? $student->cohort_name ?? '—' }}</td>
-                    <td><span class="pill">{{ ucfirst($student->academic_status ?? 'active') }}</span></td>
-                </tr>
-            @empty
-                <tr><td colspan="5">No students found.</td></tr>
-            @endforelse
-            </tbody>
-        </table>
+            <table>
+                <thead><tr><th>Student</th><th>Program &amp; Batch</th><th>Status</th><th>Profile</th></tr></thead>
+                <tbody>
+                @forelse($students as $student)
+                    <tr>
+                        <td>
+                            <strong>{{ $student->user?->name ?? 'Student #'.$student->id }}</strong>
+                            <div class="muted" style="font-size:11px;">{{ $student->user?->username }} &bull; {{ $student->user?->email }}</div>
+                        </td>
+                        <td>{{ $student->program?->name ?? '—' }}<div class="muted" style="font-size:11px;">{{ $student->cohort?->name ?? '—' }}</div></td>
+                        <td>{{ ucfirst($student->academic_status ?? 'active') }}</td>
+                        <td><a href="{{ route('tenant.admin.students.show', $student->id) }}" class="btn sm gray">Open →</a></td>
+                    </tr>
+                @empty
+                    <tr><td colspan="4" class="muted">No students found.</td></tr>
+                @endforelse
+                </tbody>
+            </table>
         </div>
-        <div class="pagination">{{ $students->links() }}</div>
+        <div style="margin-top:12px;">{{ $students->links() }}</div>
     </section>
 
     <section class="card">
-        <h2>Academic Transition History</h2>
+        <h2 style="font-size:16px;font-weight:800;margin:0 0 10px 0;">📜 Recent Semester Changes Log</h2>
         <div class="table-wrap">
-        <table>
-            <thead><tr><th>Date</th><th>Student</th><th>Transition</th><th>From</th><th>To</th><th>Approved by</th><th>Reason</th></tr></thead>
-            <tbody>
-            @forelse($transitions as $transition)
-                <tr>
-                    <td>{{ $transition->effective_on?->format('d M Y') }}</td>
-                    <td>{{ $transition->student?->user?->name ?? 'Student #'.$transition->student_id }}</td>
-                    <td><span class="pill">{{ ucfirst(str_replace('_', ' ', $transition->transition_type)) }}</span></td>
-                    <td>{{ $transition->fromCohort?->name ?? '—' }}<div class="small">{{ $transition->fromTerm ? 'Semester '.$transition->fromTerm->semester_number : '' }}</div></td>
-                    <td>{{ $transition->toCohort?->name ?? '—' }}<div class="small">{{ $transition->toTerm ? 'Semester '.$transition->toTerm->semester_number : '' }}</div></td>
-                    <td>{{ $transition->approver?->name ?? '—' }}</td>
-                    <td>{{ $transition->reason ?? '—' }}</td>
-                </tr>
-            @empty
-                <tr><td colspan="7">No academic transitions recorded yet.</td></tr>
-            @endforelse
-            </tbody>
-        </table>
+            <table>
+                <thead><tr><th>Date</th><th>Student</th><th>From</th><th>To</th><th>Note</th></tr></thead>
+                <tbody>
+                @forelse($transitions as $transition)
+                    <tr>
+                        <td style="white-space:nowrap;">{{ $transition->effective_on?->format('d M Y') }}</td>
+                        <td><strong>{{ $transition->student?->user?->name ?? 'Student #'.$transition->student_id }}</strong></td>
+                        <td>{{ $transition->fromTerm ? 'Semester '.$transition->fromTerm->semester_number : ($transition->fromCohort?->name ?? '—') }}</td>
+                        <td><strong>{{ $transition->toTerm ? 'Semester '.$transition->toTerm->semester_number : ($transition->toCohort?->name ?? '—') }}</strong></td>
+                        <td class="muted" style="font-size:12px;">{{ $transition->reason ?: 'Moved' }}</td>
+                    </tr>
+                @empty
+                    <tr><td colspan="5" class="muted">No semester changes recorded yet.</td></tr>
+                @endforelse
+                </tbody>
+            </table>
         </div>
-        <div class="pagination">{{ $transitions->links() }}</div>
+        <div style="margin-top:12px;">{{ $transitions->links() }}</div>
     </section>
-</main>
+</div>
 
+@push('scripts')
 <script>
-function selectedIds(){
-    return Array.from(document.querySelectorAll('.student-check:checked')).map(el=>el.value);
-}
-function updateCount(){
-    document.getElementById('selectedCount').textContent=selectedIds().length+' selected';
-}
-function selectAll(value){
-    document.querySelectorAll('.student-check').forEach(el=>el.checked=value);
-    updateCount();
-}
-function togglePage(el){selectAll(el.checked);}
-document.querySelectorAll('.student-check').forEach(el=>el.addEventListener('change',updateCount));
-['promotionForm','transferForm'].forEach(id=>{
-    document.getElementById(id).addEventListener('submit',function(e){
-        const ids=selectedIds();
-        if(!ids.length){e.preventDefault();alert('Select at least one student first.');return;}
-        ids.forEach(id=>{
-            const input=document.createElement('input');
-            input.type='hidden';input.name='student_ids[]';input.value=id;
-            this.appendChild(input);
-        });
-    });
-});
+    function syncSuggestedNextSemester() {
+        const select = document.getElementById('sourceTermSelect');
+        const nextInput = document.getElementById('nextSemesterInput');
+        if (!select || !nextInput) return;
+        const opt = select.options[select.selectedIndex];
+        const curSem = parseInt(opt?.dataset?.sem || '0', 10);
+        if (curSem > 0) {
+            nextInput.value = curSem + 1;
+        }
+    }
+    document.addEventListener('DOMContentLoaded', syncSuggestedNextSemester);
 </script>
-</body>
-</html>
+@endpush
+@endsection

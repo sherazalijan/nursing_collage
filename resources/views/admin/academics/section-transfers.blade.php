@@ -41,7 +41,7 @@ td{vertical-align:middle}
             <h1>Section Transfers</h1>
             <div class="muted">Move students between sections while preserving their academic history.</div>
         </div>
-        <a href="{{ route('tenant.admin.academics.lifecycle') }}" class="btn secondary">Academic Lifecycle</a>
+        <a href="{{ route('tenant.admin.academics.lifecycle') }}" class="btn secondary">Change Semester</a>
     </div>
 
     @if(session('success'))

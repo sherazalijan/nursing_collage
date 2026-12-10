@@ -81,7 +81,7 @@ th,td{padding:13px 10px;border-bottom:1px solid #edf0f4;vertical-align:middle}
 
     <section class="card no-print">
         <div class="actions">
-            <a class="btn secondary" href="{{ route('tenant.admin.academics.lifecycle') }}">Back to lifecycle</a>
+            <a class="btn secondary" href="{{ route('tenant.admin.academics.lifecycle') }}">Back to Change Semester</a>
             <button class="btn secondary" onclick="window.print()">Print preview</button>
             @if($eligibleCount > 0)
                 <form method="POST" action="{{ route('tenant.admin.academics.lifecycle.promote') }}">

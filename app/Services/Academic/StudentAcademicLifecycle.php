@@ -456,6 +456,322 @@ class StudentAcademicLifecycle
         }, 3);
     }
 
+    /**
+     * Move an entire active semester (all classes/sections and all active students)
+     * into the next semester (e.g. Semester 3 -> Semester 4) while preserving
+     * every historical attendance, exam, clinical, and fee record in the old semester.
+     *
+     * @return array{
+     *     moved_students:int,
+     *     created_classes:int,
+     *     source_semester:int,
+     *     target_semester:int,
+     *     target_term_id:int
+     * }
+     */
+    public function shiftWholeSemester(
+        int $sourceTermId,
+        ?int $targetTermId,
+        ?int $nextSemesterNumber,
+        int $approvedBy,
+        string $effectiveOn,
+        ?string $reason = null
+    ): array {
+        return DB::connection('tenant')->transaction(function () use (
+            $sourceTermId,
+            $targetTermId,
+            $nextSemesterNumber,
+            $approvedBy,
+            $effectiveOn,
+            $reason
+        ) {
+            $db = DB::connection('tenant');
+
+            $sourceTerm = $db->table('academic_terms')->where('id', $sourceTermId)->lockForUpdate()->first();
+            if (! $sourceTerm) {
+                $this->fail('source_term_id', 'Selected current semester does not exist.');
+            }
+
+            $program = $db->table('programs')->where('id', $sourceTerm->program_id)->first();
+            $progCode = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) ($program?->code ?: 'PROG')));
+
+            if ($targetTermId) {
+                $targetTerm = $db->table('academic_terms')->where('id', $targetTermId)->lockForUpdate()->first();
+                if (! $targetTerm) {
+                    $this->fail('target_term_id', 'Selected destination semester does not exist.');
+                }
+                if ((int) $targetTerm->id === (int) $sourceTerm->id) {
+                    $this->fail('target_term_id', 'Destination semester must be different from the current semester.');
+                }
+                if ((int) $targetTerm->program_id !== (int) $sourceTerm->program_id) {
+                    $this->fail('target_term_id', 'Destination semester belongs to a different program.');
+                }
+            } else {
+                $desiredSemNum = $nextSemesterNumber ?: ((int) $sourceTerm->semester_number + 1);
+                if ($desiredSemNum === (int) $sourceTerm->semester_number) {
+                    $this->fail('next_semester_number', 'New semester number must differ from the current semester.');
+                }
+
+                $targetTerm = $db->table('academic_terms')
+                    ->where('program_id', $sourceTerm->program_id)
+                    ->where('academic_session_id', $sourceTerm->academic_session_id)
+                    ->where('semester_number', $desiredSemNum)
+                    ->first()
+                    ?? $db->table('academic_terms')
+                        ->where('program_id', $sourceTerm->program_id)
+                        ->where('semester_number', $desiredSemNum)
+                        ->orderByDesc('id')
+                        ->first();
+
+                if (! $targetTerm) {
+                    $newTermId = $db->table('academic_terms')->insertGetId([
+                        'program_id' => $sourceTerm->program_id,
+                        'academic_session_id' => $sourceTerm->academic_session_id,
+                        'semester_number' => $desiredSemNum,
+                        'starts_on' => $effectiveOn,
+                        'ends_on' => null,
+                        'status' => 'active',
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                    $targetTerm = $db->table('academic_terms')->where('id', $newTermId)->first();
+                } else {
+                    $db->table('academic_terms')->where('id', $targetTerm->id)->update([
+                        'status' => 'active',
+                        'updated_at' => now(),
+                    ]);
+                }
+            }
+
+            $sourceSemNum = (int) $sourceTerm->semester_number;
+            $targetSemNum = (int) $targetTerm->semester_number;
+
+            $sourceClasses = $db->table('academic_classes')
+                ->where('academic_term_id', $sourceTerm->id)
+                ->where('status', 'active')
+                ->orderBy('section')
+                ->lockForUpdate()
+                ->get();
+
+            $classMap = [];
+            $createdClasses = 0;
+
+            foreach ($sourceClasses as $srcClass) {
+                $existingTargetClass = $db->table('academic_classes')
+                    ->where('academic_term_id', $targetTerm->id)
+                    ->where('section', $srcClass->section)
+                    ->where('status', 'active')
+                    ->when(
+                        $srcClass->cohort_id,
+                        fn ($q) => $q->where('cohort_id', $srcClass->cohort_id),
+                        fn ($q) => $q->whereNull('cohort_id')
+                    )
+                    ->first();
+
+                if ($existingTargetClass) {
+                    $classMap[$srcClass->id] = $existingTargetClass->id;
+                    continue;
+                }
+
+                $newName = preg_replace(
+                    '/\bsemester\s+'.$sourceSemNum.'\b/i',
+                    'Semester '.$targetSemNum,
+                    (string) $srcClass->name,
+                    1,
+                    $nameReplaced
+                );
+                if (! $nameReplaced) {
+                    $newName = trim((string) $srcClass->name)." — Semester {$targetSemNum}";
+                }
+
+                $candidateCode = preg_replace(
+                    '/(?<![A-Za-z0-9])S'.$sourceSemNum.'(?![A-Za-z0-9])/i',
+                    'S'.$targetSemNum,
+                    (string) $srcClass->class_code,
+                    1,
+                    $codeReplaced
+                );
+                if (! $codeReplaced || $db->table('academic_classes')->where('class_code', $candidateCode)->exists()) {
+                    $secSlug = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) $srcClass->section) ?: 'A');
+                    $baseCode = "{$progCode}-S{$targetSemNum}-{$secSlug}";
+                    $candidateCode = $baseCode;
+                    $suffix = 2;
+                    while ($db->table('academic_classes')->where('class_code', $candidateCode)->exists()) {
+                        $candidateCode = "{$baseCode}-{$suffix}";
+                        $suffix++;
+                    }
+                }
+
+                $targetClassId = $db->table('academic_classes')->insertGetId([
+                    'class_code' => $candidateCode,
+                    'name' => $newName,
+                    'program_id' => $srcClass->program_id,
+                    'academic_term_id' => $targetTerm->id,
+                    'cohort_id' => $srcClass->cohort_id,
+                    'section' => $srcClass->section,
+                    'capacity' => $srcClass->capacity,
+                    'room_label' => $srcClass->room_label,
+                    'status' => 'active',
+                    'created_by' => $approvedBy,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                $classMap[$srcClass->id] = $targetClassId;
+                $createdClasses++;
+            }
+
+            $sourceClassIds = $sourceClasses->pluck('id')->all();
+
+            $membershipsByStudent = empty($sourceClassIds)
+                ? collect()
+                : $db->table('academic_class_memberships')
+                    ->whereIn('academic_class_id', $sourceClassIds)
+                    ->where('status', 'active')
+                    ->orderByDesc('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->groupBy('student_id');
+
+            $enrollmentStudentIds = $db->table('student_enrollments')
+                ->where('academic_term_id', $sourceTerm->id)
+                ->whereIn('status', ['enrolled', 'active'])
+                ->pluck('student_id');
+
+            $candidateStudentIds = $membershipsByStudent->keys()
+                ->merge($enrollmentStudentIds)
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values();
+
+            $activeStudents = $candidateStudentIds->isEmpty()
+                ? collect()
+                : $db->table('students')
+                    ->whereIn('id', $candidateStudentIds->all())
+                    ->where('academic_status', 'active')
+                    ->lockForUpdate()
+                    ->get();
+
+            if ($activeStudents->isEmpty() && $sourceClasses->isEmpty()) {
+                $this->fail(
+                    'source_term_id',
+                    "No active students or classes were found in Semester {$sourceSemNum}."
+                );
+            }
+
+            $movedStudents = 0;
+
+            foreach ($activeStudents as $student) {
+                $sid = (int) $student->id;
+
+                // Keep the historical enrollment record completely intact as 'completed'.
+                $db->table('student_enrollments')
+                    ->where('student_id', $sid)
+                    ->where('academic_term_id', $sourceTerm->id)
+                    ->whereIn('status', ['enrolled', 'active'])
+                    ->update([
+                        'status' => 'completed',
+                        'updated_at' => now(),
+                    ]);
+
+                $existingNewEnrollment = $db->table('student_enrollments')
+                    ->where('student_id', $sid)
+                    ->where('academic_term_id', $targetTerm->id)
+                    ->first();
+
+                if (! $existingNewEnrollment) {
+                    $db->table('student_enrollments')->insert([
+                        'student_id' => $sid,
+                        'academic_term_id' => $targetTerm->id,
+                        'enrolled_at' => $effectiveOn,
+                        'status' => 'enrolled',
+                        'remarks' => $reason ?: "Changed from Semester {$sourceSemNum} to Semester {$targetSemNum}",
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                } elseif (! in_array($existingNewEnrollment->status, ['enrolled', 'active'], true)) {
+                    $db->table('student_enrollments')
+                        ->where('id', $existingNewEnrollment->id)
+                        ->update([
+                            'status' => 'enrolled',
+                            'updated_at' => now(),
+                        ]);
+                }
+
+                $stuMemberships = $membershipsByStudent->get($sid, collect());
+                $latestOldClassId = $stuMemberships->first()?->academic_class_id;
+                $targetClassId = $latestOldClassId ? ($classMap[$latestOldClassId] ?? null) : null;
+
+                if ($stuMemberships->isNotEmpty()) {
+                    $db->table('academic_class_memberships')
+                        ->whereIn('id', $stuMemberships->pluck('id')->all())
+                        ->update([
+                            'status' => 'completed',
+                            'left_on' => $effectiveOn,
+                            'updated_at' => now(),
+                        ]);
+                }
+
+                if ($targetClassId) {
+                    $alreadyActive = $db->table('academic_class_memberships')
+                        ->where('academic_class_id', $targetClassId)
+                        ->where('student_id', $sid)
+                        ->where('status', 'active')
+                        ->exists();
+
+                    if (! $alreadyActive) {
+                        $db->table('academic_class_memberships')->insert([
+                            'academic_class_id' => $targetClassId,
+                            'student_id' => $sid,
+                            'joined_on' => $effectiveOn,
+                            'left_on' => null,
+                            'status' => 'active',
+                            'added_by' => $approvedBy,
+                            'remarks' => "Moved from Semester {$sourceSemNum} to Semester {$targetSemNum}",
+                            'created_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                    }
+                }
+
+                $db->table('student_academic_transitions')->insert([
+                    'student_id' => $sid,
+                    'from_cohort_id' => $student->cohort_id,
+                    'to_cohort_id' => $student->cohort_id,
+                    'from_term_id' => $sourceTerm->id,
+                    'to_term_id' => $targetTerm->id,
+                    'transition_type' => 'semester_promotion',
+                    'effective_on' => $effectiveOn,
+                    'approved_by' => $approvedBy,
+                    'reference_number' => 'NEX-SEM-'.strtoupper(Str::random(10)),
+                    'reason' => $reason ?: "Changed semester {$sourceSemNum} -> {$targetSemNum} (old data preserved)",
+                    'remarks' => "Whole-semester change from Semester {$sourceSemNum} to Semester {$targetSemNum}.",
+                    'metadata' => json_encode([
+                        'mode' => 'whole_semester_shift',
+                        'assigned_class_id' => $targetClassId,
+                    ]),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                $movedStudents++;
+            }
+
+            $db->table('academic_terms')->where('id', $sourceTerm->id)->update([
+                'status' => 'completed',
+                'updated_at' => now(),
+            ]);
+
+            return [
+                'moved_students' => $movedStudents,
+                'created_classes' => $createdClasses,
+                'source_semester' => $sourceSemNum,
+                'target_semester' => $targetSemNum,
+                'target_term_id' => (int) $targetTerm->id,
+            ];
+        }, 3);
+    }
+
     private function fail(string $field, string $message): never
     {
         throw ValidationException::withMessages([

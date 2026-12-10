@@ -85,15 +85,15 @@ class CollegeUserController extends Controller
 
         if ($termId = $request->integer('academic_term_id')) {
             $query->whereHas('student', function ($sq) use ($termId) {
-                $sq->whereHas('enrollments', fn ($eq) => $eq->where('academic_term_id', $termId)->whereIn('status', ['enrolled', 'active']))
-                    ->orWhereHas('classMemberships', fn ($cq) => $cq->where('status', 'active')
+                $sq->whereHas('enrollments', fn ($eq) => $eq->where('academic_term_id', $termId)->whereIn('status', ['enrolled', 'active', 'completed']))
+                    ->orWhereHas('classMemberships', fn ($cq) => $cq->whereIn('status', ['active', 'completed'])
                         ->whereHas('academicClass', fn ($ac) => $ac->where('academic_term_id', $termId)));
             });
         }
 
         if ($classId = $request->query('academic_class_id')) {
             $query->whereHas('student.classMemberships', function ($q) use ($classId) {
-                $q->where('academic_class_id', (int) $classId)->where('status', 'active');
+                $q->where('academic_class_id', (int) $classId)->whereIn('status', ['active', 'completed']);
             });
         }
 
@@ -117,7 +117,10 @@ class CollegeUserController extends Controller
             ->get();
 
         $academicClasses = AcademicClass::with(['program', 'term.session'])
-            ->withCount(['memberships as active_students_count' => fn ($q) => $q->where('status', 'active')])
+            ->withCount([
+                'memberships as active_students_count' => fn ($q) => $q->where('status', 'active'),
+                'memberships as completed_students_count' => fn ($q) => $q->where('status', 'completed'),
+            ])
             ->where('status', 'active')
             ->orderBy('academic_term_id')
             ->orderBy('name')
